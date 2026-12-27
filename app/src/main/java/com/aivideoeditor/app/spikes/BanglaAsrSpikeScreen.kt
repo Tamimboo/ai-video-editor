@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.ffmpegkit.whisper.Whisper
+import dev.ffmpegkit.whisper.WhisperConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -81,12 +82,16 @@ fun BanglaAsrSpikeScreen() {
         scope.launch {
             val start = SystemClock.elapsedRealtime()
             try {
-                val result = withContext(Dispatchers.IO) {
+                val result = withContext<String>(Dispatchers.IO) {
                     val modelFile = copyUriToCache(context, mUri, "whisper_model.bin")
                     val audioFile = copyUriToCache(context, aUri, "asr_input_media")
                     val model = Whisper.loadModel(context, modelFile.absolutePath)
+                    val config = WhisperConfig().apply {
+                        language = "bn"
+                        isTranslate = false
+                    }
                     try {
-                        model.transcribe(audioFile.absolutePath)
+                        model.transcribe(audioFile.absolutePath, config).text
                     } finally {
                         model.close()
                     }
