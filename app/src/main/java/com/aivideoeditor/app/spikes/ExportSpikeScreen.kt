@@ -42,6 +42,7 @@ fun ExportSpikeScreen() {
     val context = LocalContext.current
     var videoUri by remember { mutableStateOf<Uri?>(null) }
     var musicUri by remember { mutableStateOf<Uri?>(null) }
+    var durationSec by remember { mutableStateOf(5) }
     var statusText by remember { mutableStateOf("Pick a video clip and optional music, then export 720p or 1080p.") }
 
     val pickVideoLauncher = rememberLauncherForActivityResult(
@@ -72,12 +73,13 @@ fun ExportSpikeScreen() {
         val outFile = File(context.cacheDir, "export_${heightPx}p.mp4")
         if (outFile.exists()) outFile.delete()
 
+        val durationMs = durationSec * 1000L
         val trimmedVideo = MediaItem.Builder()
             .setUri(vUri)
             .setClippingConfiguration(
                 MediaItem.ClippingConfiguration.Builder()
                     .setStartPositionMs(0)
-                    .setEndPositionMs(5000)
+                    .setEndPositionMs(durationMs)
                     .build()
             )
             .build()
@@ -104,7 +106,7 @@ fun ExportSpikeScreen() {
                 .setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder()
                         .setStartPositionMs(0)
-                        .setEndPositionMs(5000)
+                        .setEndPositionMs(durationMs)
                         .build()
                 )
                 .build()
@@ -120,7 +122,7 @@ fun ExportSpikeScreen() {
                     SpikeLogStore.record(
                         SpikeResult(
                             screen = "Export",
-                            action = "Export ${heightPx}p (trim+text+music)",
+                            action = "Export ${heightPx}p (${durationSec}s, trim+text+music)",
                             success = true,
                             durationMs = elapsed,
                             ramUsedMb = SpikeLogStore.usedRamMb(),
@@ -139,7 +141,7 @@ fun ExportSpikeScreen() {
                     SpikeLogStore.record(
                         SpikeResult(
                             screen = "Export",
-                            action = "Export ${heightPx}p (trim+text+music)",
+                            action = "Export ${heightPx}p (${durationSec}s, trim+text+music)",
                             success = false,
                             durationMs = elapsed,
                             ramUsedMb = SpikeLogStore.usedRamMb(),
@@ -174,11 +176,20 @@ fun ExportSpikeScreen() {
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { durationSec = 5 }) {
+                Text(if (durationSec == 5) "Duration: 5s ✓" else "Duration: 5s")
+            }
+            OutlinedButton(onClick = { durationSec = 60 }) {
+                Text(if (durationSec == 60) "Duration: 1 min ✓" else "Duration: 1 min")
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { runExport(720) }) {
-                Text("Export 720p (5s)")
+                Text("Export 720p (${durationSec}s)")
             }
             Button(onClick = { runExport(1080) }) {
-                Text("Export 1080p (5s)")
+                Text("Export 1080p (${durationSec}s)")
             }
         }
 
