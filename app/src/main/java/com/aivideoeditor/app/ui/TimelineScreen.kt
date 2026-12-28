@@ -678,11 +678,12 @@ private fun nextCrop(clip: Clip): com.aivideoeditor.timeline.Transform {
  * engine's overlap validation passes at every intermediate step.
  */
 private fun swapWithNeighbor(
-    project: Project,
+    project: Project?,
     clip: Clip,
     direction: Int,
     apply: (List<TimelineCommand>) -> Unit,
 ) {
+    if (project == null) return
     val track = project.trackOf(clip.id) ?: return
     val sorted = track.clips.sortedBy { it.startMs }
     val index = sorted.indexOfFirst { it.id == clip.id }
