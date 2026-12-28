@@ -495,3 +495,17 @@
   (Timeline/Media/Audio/Text/Graphics/Effects/Transition/Colour/
   Subtitle/AI/Export/More) reusing existing panels so all
   features stay reachable.
+
+- Reference study (Tamim's guidance): Remotion and other popular
+  editors were studied for CONCEPTS only — composition/sequence
+  thinking (our Graphics templates are scenes with editable props:
+  text, colour, position, duration), frame-based time (preview now
+  shows frame-accurate HH:MM:SS:FF timecode), template/props
+  separation. Remotion is source-available under its own licence
+  (not plain open source) and is web/React, so no code is reused
+  in this Kotlin app. AbsentMotion likewise: layout ideas only.
+- Bug hunt beyond Preview: export now refuses an empty project
+  with a Bengali message instead of starting Transformer on an
+  empty plan; preview aspect/timecode guard zero values; repository
+  callbacks on main thread also protect Timeline/AI/Subtitle/
+  Export screens that update state from loadLatest.

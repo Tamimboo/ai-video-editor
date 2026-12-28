@@ -295,7 +295,10 @@ fun ProjectPreviewScreen(compact: Boolean = false) {
                 },
                 valueRange = 0f..durationMs.toFloat(),
             )
-            Text("${positionMs / 1000} / ${durationMs / 1000} সেকেন্ড")
+            Text(
+                timecode(positionMs, currentProject?.frameRate ?: 30.0) +
+                    " / " + timecode(durationMs, currentProject?.frameRate ?: 30.0),
+            )
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -338,4 +341,17 @@ private fun colorMatrixFor(color: ColorSettings): ColorMatrix {
         set(adjust)
         timesAssign(sat)
     }
+}
+
+/** Frame-accurate timecode HH:MM:SS:FF (editor convention). */
+private fun timecode(ms: Long, fps: Double): String {
+    val safeFps = if (fps > 0.0) fps else 30.0
+    val totalSeconds = ms / 1000L
+    val frames = ((ms % 1000L) * safeFps / 1000.0).toInt()
+    return "%02d:%02d:%02d:%02d".format(
+        totalSeconds / 3600L,
+        (totalSeconds % 3600L) / 60L,
+        totalSeconds % 60L,
+        frames,
+    )
 }
