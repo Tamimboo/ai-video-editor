@@ -146,7 +146,7 @@ class Mg1Test {
         assertTrue(badMg is CommandResult.Rejected)
 
         // RenderPlan carries pack + scene to preview/export.
-        val plan = RenderPlanBuilder.build((withMg).project)
+        val plan = RenderPlanBuilder.build((withMg as CommandResult.Applied).project)
         assertEquals("shorts-v1", plan.stylePackId)
         val segment = plan.layers.flatMap { it.segments }.first { it.clipId == "mg1" }
         assertNotNull(segment.mgSceneJson)
