@@ -45,6 +45,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.aivideoeditor.app.data.ProjectRepository
 import com.aivideoeditor.timeline.AddClip
+import com.aivideoeditor.timeline.AddTransition
+import com.aivideoeditor.timeline.EffectPresets
+import com.aivideoeditor.timeline.LookPresets
+import com.aivideoeditor.timeline.PackRules
+import com.aivideoeditor.timeline.SetEffects
+import com.aivideoeditor.timeline.Transition
+import com.aivideoeditor.timeline.TransitionPresets
 import com.aivideoeditor.timeline.ApplyLook
 import com.aivideoeditor.timeline.Clip
 import com.aivideoeditor.timeline.ColorSettings
@@ -736,15 +743,187 @@ fun TimelineScreen() {
                     )
                 }) { Text("Crop বদলাও") }
             }
-            Text("Filter বেছে নাও:", style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                lookPresets().forEach { (label, color) ->
+            // ---- Step 14: colour looks + sliders ----
+            Text("রঙের Look বেছে নাও:", style = MaterialTheme.typography.bodySmall)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                LookPresets.all.forEach { preset ->
                     OutlinedButton(onClick = {
                         applyCommand(
-                            ApplyLook(selectedClip.id, color, CreatedBy.USER, "manual filter"),
-                            "Filter: $label লাগানো হয়েছে।",
+                            ApplyLook(selectedClip.id, preset.color, CreatedBy.USER, "manual look"),
+                            "Look: ${preset.nameBn} লাগানো হয়েছে।",
                         )
-                    }) { Text(label) }
+                    }) { Text(preset.nameBn) }
+                }
+            }
+            val colorDraft = remember(selectedClip.id, selectedClip.color) {
+                mutableStateOf(selectedClip.color)
+            }
+            Text("উজ্জ্বলতা: ${(colorDraft.value.exposure * 100).toInt()}", style = MaterialTheme.typography.bodySmall)
+            Slider(
+                value = colorDraft.value.exposure.toFloat(),
+                onValueChange = { colorDraft.value = colorDraft.value.copy(exposure = it.toDouble()) },
+                onValueChangeFinished = {
+                    applyCommand(
+                        ApplyLook(selectedClip.id, colorDraft.value, CreatedBy.USER, "manual colour"),
+                        "রঙ বদলানো হয়েছে।",
+                    )
+                },
+                valueRange = -1f..1f,
+            )
+            Text("Contrast: ${(colorDraft.value.contrast * 100).toInt()}", style = MaterialTheme.typography.bodySmall)
+            Slider(
+                value = colorDraft.value.contrast.toFloat(),
+                onValueChange = { colorDraft.value = colorDraft.value.copy(contrast = it.toDouble()) },
+                onValueChangeFinished = {
+                    applyCommand(
+                        ApplyLook(selectedClip.id, colorDraft.value, CreatedBy.USER, "manual colour"),
+                        "রঙ বদলানো হয়েছে।",
+                    )
+                },
+                valueRange = -1f..1f,
+            )
+            Text("Saturation: ${(colorDraft.value.saturation * 100).toInt()}", style = MaterialTheme.typography.bodySmall)
+            Slider(
+                value = colorDraft.value.saturation.toFloat(),
+                onValueChange = { colorDraft.value = colorDraft.value.copy(saturation = it.toDouble()) },
+                onValueChangeFinished = {
+                    applyCommand(
+                        ApplyLook(selectedClip.id, colorDraft.value, CreatedBy.USER, "manual colour"),
+                        "রঙ বদলানো হয়েছে।",
+                    )
+                },
+                valueRange = -1f..1f,
+            )
+            Text("Temperature (ঠান্ডা ←→ উষ্ণ): ${(colorDraft.value.temperature * 100).toInt()}", style = MaterialTheme.typography.bodySmall)
+            Slider(
+                value = colorDraft.value.temperature.toFloat(),
+                onValueChange = { colorDraft.value = colorDraft.value.copy(temperature = it.toDouble()) },
+                onValueChangeFinished = {
+                    applyCommand(
+                        ApplyLook(selectedClip.id, colorDraft.value, CreatedBy.USER, "manual colour"),
+                        "রঙ বদলানো হয়েছে।",
+                    )
+                },
+                valueRange = -1f..1f,
+            )
+
+            // ---- Step 14: transition panel (preset + duration) ----
+            Text(
+                "Transition (এই clip শুরুর সময়): " +
+                    (selectedClip.transitionIn?.let { "${it.type}, ${it.durationMs / 1000.0}s" }
+                        ?: "নেই"),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TransitionPresets.all.forEach { preset ->
+                    OutlinedButton(onClick = {
+                        applyCommand(
+                            AddTransition(
+                                selectedClip.id,
+                                Transition(
+                                    preset.type,
+                                    minOf(preset.defaultDurationMs, selectedClip.durationMs),
+                                ),
+                                CreatedBy.USER, "manual transition",
+                            ),
+                            "Transition: ${preset.nameBn} লাগানো হয়েছে। Preview-তে দেখো।",
+                        )
+                    }) { Text(preset.nameBn) }
+                }
+            }
+            Text("Transition-এর সময়:", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(300L, 500L, 800L, 1200L).forEach { durationMs ->
+                    OutlinedButton(onClick = {
+                        val type = selectedClip.transitionIn?.type ?: TransitionPresets.FADE
+                        applyCommand(
+                            AddTransition(
+                                selectedClip.id,
+                                Transition(type, minOf(durationMs, selectedClip.durationMs)),
+                                CreatedBy.USER, "manual transition duration",
+                            ),
+                            "Transition ${durationMs / 1000.0}s করা হয়েছে।",
+                        )
+                    }) { Text("${durationMs / 1000.0}s") }
+                }
+            }
+
+            // ---- Step 14: effect presets panel ----
+            Text("Effect preset (চালু/বন্ধ করো):", style = MaterialTheme.typography.bodySmall)
+            for (preset in EffectPresets.all) {
+                val active = selectedClip.effects.firstOrNull { it.type == preset.type }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (active != null) {
+                        Button(onClick = {
+                            applyCommand(
+                                SetEffects(
+                                    selectedClip.id,
+                                    selectedClip.effects.filter { it.type != preset.type },
+                                    CreatedBy.USER, "effect off",
+                                ),
+                                "${preset.nameBn} বন্ধ করা হয়েছে।",
+                            )
+                        }) { Text("✓ ${preset.nameBn}") }
+                    } else {
+                        OutlinedButton(onClick = {
+                            val effect = EffectPresets.make(
+                                preset.type, "fx-${System.nanoTime()}",
+                            )
+                            if (effect != null) {
+                                applyCommand(
+                                    SetEffects(
+                                        selectedClip.id,
+                                        selectedClip.effects + effect,
+                                        CreatedBy.USER, "effect on",
+                                    ),
+                                    "${preset.nameBn} চালু করা হয়েছে।",
+                                )
+                            }
+                        }) { Text(preset.nameBn) }
+                    }
+                    Text(preset.descriptionBn, style = MaterialTheme.typography.bodySmall)
+                }
+                if (active != null) {
+                    val paramName = preset.params.keys.first()
+                    val range = preset.params.getValue(paramName)
+                    val paramDraft = remember(selectedClip.id, active) {
+                        mutableFloatStateOf(EffectPresets.param(active, paramName).toFloat())
+                    }
+                    Text(
+                        "$paramName: ${"%.2f".format(paramDraft.floatValue)}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Slider(
+                        value = paramDraft.floatValue,
+                        onValueChange = { paramDraft.floatValue = it },
+                        onValueChangeFinished = {
+                            val updated = EffectPresets.make(
+                                preset.type, active.id, paramDraft.floatValue.toDouble(),
+                            )
+                            if (updated != null) {
+                                applyCommand(
+                                    SetEffects(
+                                        selectedClip.id,
+                                        selectedClip.effects.map {
+                                            if (it.type == preset.type) updated else it
+                                        },
+                                        CreatedBy.USER, "effect param",
+                                    ),
+                                    "${preset.nameBn} বদলানো হয়েছে।",
+                                )
+                            }
+                        },
+                        valueRange = range.first.toFloat()..range.second.toFloat(),
+                    )
                 }
             }
             Text(
@@ -849,15 +1028,21 @@ fun TimelineScreen() {
         )
         // ---- Step 13: Style Packs ----
         Text("Style Pack (ভিডিওর ধরন):", style = MaterialTheme.typography.bodyMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (pack in BuiltInStylePacks.all) {
-                val enabled = StylePackSupport.isEnabledInStep13(pack)
-                val label = when (pack.type.name) {
-                    "YOUTUBE" -> "YouTube 16:9"
-                    "SHORTS" -> "Shorts 9:16"
-                    "DOCUMENTARY" -> "Documentary (ধাপ ১৪)"
-                    "CINEMATIC" -> "Cinematic (ধাপ ১৪)"
-                    else -> "Advertisement (ধাপ ১৪)"
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (pack in BuiltInStylePacks.allWithVariants) {
+                val enabled = true
+                val label = when (pack.id) {
+                    "youtube-v1" -> "YouTube 16:9"
+                    "shorts-v1" -> "Shorts 9:16"
+                    "documentary-v1" -> "Documentary 16:9"
+                    "cinematic-v1" -> "Cinematic 2.39:1"
+                    "cinematic-169-v1" -> "Cinematic 16:9"
+                    "advertisement-v1" -> "Ad 16:9"
+                    "advertisement-square-v1" -> "Ad 1:1"
+                    else -> "Ad 9:16"
                 }
                 if (currentProject?.stylePackId == pack.id) {
                     Button(onClick = {}, enabled = enabled) { Text("✓ $label") }
@@ -880,7 +1065,7 @@ fun TimelineScreen() {
                 StylePackSupport.hintBn(chosenPack) +
                     " Subtitle-এর মাপ এই pack অনুযায়ী হবে।"
             } else {
-                "YouTube বা Shorts বেছে নাও—Preview ও Export-এর আকার সেই অনুযায়ী হবে।"
+                "ভিডিওর ধরন বেছে নাও—Preview ও Export-এর আকার সেই অনুযায়ী হবে।"
             },
             style = MaterialTheme.typography.bodySmall,
         )
@@ -894,6 +1079,44 @@ fun TimelineScreen() {
         if (chosenPack?.type?.name == "SHORTS") {
             Text(
                 "মনে রাখো: প্রথম ২ সেকেন্ডেই hook, নইলে দর্শক সরে যাবে।",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        if (chosenPack != null && currentProject != null) {
+            val hasCta = currentProject.tracks.flatMap { it.clips }.any { clip ->
+                clip.mgSceneJson?.contains("mg1-ad-cta") == true
+            }
+            for (warning in PackRules.warnings(chosenPack, currentProject.durationMs, hasCta)) {
+                Text("⚠ $warning", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (chosenPack?.type?.name == "ADVERTISEMENT") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    mgTemplateId = MgTemplates.AD_PROBLEM; mgPosition = "center"
+                    status = "Graphics panel-এ সমস্যার লেখা দিয়ে যোগ করো (তোমার নিজের লেখা)।"
+                }) { Text("Ad: সমস্যা") }
+                OutlinedButton(onClick = {
+                    mgTemplateId = MgTemplates.AD_SOLUTION; mgPosition = "center"
+                    status = "Graphics panel-এ সমাধানের লেখা দিয়ে যোগ করো।"
+                }) { Text("Ad: সমাধান") }
+                OutlinedButton(onClick = {
+                    mgTemplateId = MgTemplates.AD_CTA; mgPosition = "center"
+                    status = "শেষের দিকে playhead রেখে call to action লিখে যোগ করো।"
+                }) { Text("Ad: CTA") }
+            }
+        }
+        if (chosenPack?.type?.name == "DOCUMENTARY") {
+            OutlinedButton(onClick = {
+                mgTemplateId = MgTemplates.LOWER_THIRD; mgPosition = "lower"
+                status = "সাক্ষাৎকারের নাম ও পরিচিতি Graphics panel-এ লিখে যোগ করো।"
+            }) { Text("সাক্ষাৎকারের নাম (Lower Third)") }
+        }
+        if (chosenPack?.type?.name == "CINEMATIC") {
+            Text(
+                "Cinematic: সব clip-এ একই Look দাও (clip বেছে Look panel), " +
+                    "আর music-এর beat-এ cut রাখো।",
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -1123,12 +1346,6 @@ private fun clipColor(type: TrackType): Color = when (type) {
 }
 
 
-private fun lookPresets(): List<Pair<String, ColorSettings>> = listOf(
-    "স্বাভাবিক" to ColorSettings(lookId = null),
-    "Warm" to ColorSettings(lookId = "warm", saturation = 0.2, temperature = 0.4),
-    "Cool" to ColorSettings(lookId = "cool", saturation = 0.1, temperature = -0.4),
-    "Mono" to ColorSettings(lookId = "mono", saturation = -1.0),
-)
 
 /** Cycles crop presets: none -> 10% all sides -> 25% left/right -> none. */
 private fun nextCrop(clip: Clip): com.aivideoeditor.timeline.Transform {

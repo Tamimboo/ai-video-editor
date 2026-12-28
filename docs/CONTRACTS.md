@@ -118,3 +118,18 @@ validation-ই শেষ কথা। বিস্তারিত `docs/AI_AGENT
   বদলানো যায় (`Mg1.kt`: templates, evaluator, JSON)।
 - AI tool যোগ: `add_mg_title`, `add_lower_third`।
 - Export-এ MG স্থির bitmap; animated MG export ধাপ ১৫।
+
+## ধাপ ১৪-এর additive সংযোজন
+- Command: `SetEffects` (effect preset যাচাই করে বসায়)।
+  Event: `EFFECT_CHANGED`।
+- Pack variant id: `cinematic-169-v1`,
+  `advertisement-square-v1`, `advertisement-vertical-v1`
+  (একই নিয়ম, আলাদা frame)। সব pack এখন চালু।
+- Transition ধরন নির্দিষ্ট তালিকা: fade, dissolve, slide,
+  zoom, wipe, dip-to-black; সময় clip দৈর্ঘ্যের মধ্যে।
+- Look id নির্দিষ্ট তালিকা: natural, warm, cool, mono,
+  teal-orange, vivid, faded-film; রঙের মান প্রতিটা -1..1।
+- Effect ধরন: ken-burns, shake, vignette, grain; parameter
+  সীমা `EffectPresets`-এ। MG template যোগ: mg1-ad-problem,
+  mg1-ad-solution, mg1-ad-cta।
+- AI tool যোগ: `set_style_pack`, `set_effects`।

@@ -40,6 +40,11 @@ object MgTemplates {
     const val WORD_HIGHLIGHT = "mg1-word-highlight"
     const val FADE_TEXT = "mg1-fade-text"
     const val SLIDE_TEXT = "mg1-slide-text"
+    // Step 14 advertisement structure templates (user text only;
+    // claims/prices are never invented by the app or the AI).
+    const val AD_PROBLEM = "mg1-ad-problem"
+    const val AD_SOLUTION = "mg1-ad-solution"
+    const val AD_CTA = "mg1-ad-cta"
 
     /** Preset list shown in the Graphics panel (parameter panel below it). */
     val all: List<MgTemplateInfo> = listOf(
@@ -48,6 +53,9 @@ object MgTemplates {
         MgTemplateInfo(WORD_HIGHLIGHT, "Word Highlight Subtitle", "শব্দে শব্দে রং বদলে subtitle", "bottom", 3_000L),
         MgTemplateInfo(FADE_TEXT, "Fade Text", "লেখা ধীরে আসে, ধীরে যায়", "center", 3_000L),
         MgTemplateInfo(SLIDE_TEXT, "Slide Text", "লেখা নিচ থেকে উঠে আসে", "bottom", 3_000L),
+        MgTemplateInfo(AD_PROBLEM, "Ad: সমস্যা (Problem)", "বিজ্ঞাপনের শুরুতে সমস্যাটা", "center", 3_000L),
+        MgTemplateInfo(AD_SOLUTION, "Ad: সমাধান (Solution)", "পণ্য/সেবা কীভাবে সমাধান দেয়", "center", 3_000L),
+        MgTemplateInfo(AD_CTA, "Ad: Call to Action", "শেষে বড় করে: এখনই অর্ডার করো (তোমার লেখা)", "center", 3_500L),
     )
 
     fun info(id: String): MgTemplateInfo = all.firstOrNull { it.id == id } ?: all.first()
@@ -135,7 +143,7 @@ object MgTemplates {
                 }
             }
             else -> { // TITLE and FADE_TEXT
-                val size = if (params.templateId == TITLE) 0.085 else 0.06
+                val size = if (params.templateId == TITLE || params.templateId == AD_CTA) 0.085 else 0.06
                 val drift = if (params.templateId == TITLE) {
                     listOf(
                         MgKeyframe(0L, "offsetY", 0.03, MgEasing.EASE_OUT),

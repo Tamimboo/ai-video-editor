@@ -91,7 +91,7 @@ class Mg1Test {
         assertEquals(1080 to 1920, StylePackSupport.exportSize(BuiltInStylePacks.shorts, 1080))
         assertTrue(StylePackSupport.isEnabledInStep13(BuiltInStylePacks.youtube))
         assertTrue(StylePackSupport.isEnabledInStep13(BuiltInStylePacks.shorts))
-        assertTrue(!StylePackSupport.isEnabledInStep13(BuiltInStylePacks.documentary))
+        assertTrue(StylePackSupport.isEnabledInStep13(BuiltInStylePacks.documentary)) // step 14: all packs on
         assertTrue(
             StylePackSupport.captionSizeFraction(BuiltInStylePacks.shorts) >
                 StylePackSupport.captionSizeFraction(BuiltInStylePacks.youtube),

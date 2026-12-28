@@ -154,6 +154,15 @@ data class SetStylePack(
     override val confidence: Double? = null,
 ) : TimelineCommand
 
+/** Added in step 14 (additive): replace a clip's effect presets. */
+data class SetEffects(
+    val clipId: String,
+    val effects: List<Effect>,
+    override val actor: CreatedBy,
+    override val reason: String? = null,
+    override val confidence: Double? = null,
+) : TimelineCommand
+
 data class SetLocked(
     val clipId: String,
     val locked: Boolean,
