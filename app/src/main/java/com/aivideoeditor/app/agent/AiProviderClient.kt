@@ -5,6 +5,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.aivideoeditor.agent.MiniJson
+import com.aivideoeditor.agent.ProviderModel
+import com.aivideoeditor.agent.ProviderModels
 import com.aivideoeditor.timeline.AiProviderConfig
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -28,8 +30,8 @@ class ProviderStore(context: Context) {
     private val prefs = context.getSharedPreferences("ai_provider", Context.MODE_PRIVATE)
 
     fun load(): AiProviderConfig = AiProviderConfig(
-        id = prefs.getString("id", "gemini") ?: "gemini",
-        displayName = prefs.getString("name", "Gemini") ?: "Gemini",
+        id = prefs.getString("id", "openrouter") ?: "openrouter",
+        displayName = prefs.getString("name", "OpenRouter") ?: "OpenRouter",
         baseUrl = prefs.getString("baseUrl", "") ?: "",
         model = prefs.getString("model", "") ?: "",
         isCustom = prefs.getBoolean("custom", false),
@@ -141,15 +143,24 @@ class AiClient(private val config: AiProviderConfig, private val apiKey: String)
     }
 
     /** GET /models; returns model ids, empty when unsupported. */
-    fun listModels(): Result<List<String>> = try {
+    fun listModels(): Result<List<String>> =
+        listProviderModels().map { models -> models.map { it.id } }
+
+    /**
+     * GET /models with pricing (OpenRouter shape). The key goes
+     * only in the Authorization header; it is never logged.
+     */
+    fun listProviderModels(): Result<List<ProviderModel>> = try {
         val connection = open(endpoint("/models"), "GET")
         val body = readBody(connection)
         if (connection.responseCode !in 200..299) {
-            Result.failure(IllegalStateException("HTTP ${connection.responseCode}: ${body.take(200)}"))
+            Result.failure(
+                IllegalStateException(
+                    "HTTP ${connection.responseCode}: ${body.take(200)}",
+                ),
+            )
         } else {
-            val root = MiniJson.parse(body) as? Map<*, *>
-            val data = root?.get("data") as? List<*> ?: emptyList<Any?>()
-            Result.success(data.mapNotNull { (it as? Map<*, *>)?.get("id") as? String })
+            Result.success(ProviderModels.parse(body))
         }
     } catch (e: Exception) {
         Result.failure(e)

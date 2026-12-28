@@ -2,7 +2,13 @@ package com.aivideoeditor.app.ui
 
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,7 +32,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -37,6 +47,8 @@ import com.aivideoeditor.agent.AgentPrompt
 import com.aivideoeditor.agent.FakePlanner
 import com.aivideoeditor.agent.MiniJson
 import com.aivideoeditor.agent.PlanParser
+import com.aivideoeditor.agent.ProviderModel
+import com.aivideoeditor.agent.ProviderModels
 import com.aivideoeditor.agent.ProviderPresets
 import com.aivideoeditor.agent.RuleCritic
 import com.aivideoeditor.agent.SilenceRange
@@ -93,20 +105,22 @@ fun AiScreen() {
     var stage by remember { mutableStateOf("Analyze") }
 
     val saved = remember { store.load() }
-    var providerId by remember { mutableStateOf(saved.id) }
+    // Provider redesign: only OpenRouter + Custom. An old preset
+    // (Gemini/OpenAI/...) keeps its saved URL/model/key as Custom.
+    var providerId by remember {
+        mutableStateOf(
+            if (ProviderPresets.all.any { it.id == saved.id }) saved.id else "custom",
+        )
+    }
     var providerName by remember { mutableStateOf(saved.displayName) }
     var baseUrl by remember {
         mutableStateOf(
-            saved.baseUrl.ifBlank {
-                ProviderPresets.all.firstOrNull { it.id == saved.id }?.baseUrl ?: ""
-            },
+            saved.baseUrl.ifBlank { ProviderPresets.OPENROUTER_BASE_URL },
         )
     }
     var model by remember {
         mutableStateOf(
-            saved.model.ifBlank {
-                ProviderPresets.all.firstOrNull { it.id == saved.id }?.modelHint ?: ""
-            },
+            saved.model,
         )
     }
     var apiKeyInput by remember { mutableStateOf("") }
@@ -114,7 +128,13 @@ fun AiScreen() {
         mutableStateOf(saved.extraHeaders.entries.joinToString("\n") { "${it.key}: ${it.value}" })
     }
     var hasKey by remember { mutableStateOf(store.hasKey()) }
-    var models by remember { mutableStateOf<List<String>>(emptyList()) }
+    var providerModels by remember { mutableStateOf<List<ProviderModel>>(emptyList()) }
+    var modelSearch by remember { mutableStateOf("") }
+    var onlyFree by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<String?>(null) }
+    var testOk by remember { mutableStateOf(false) }
+    // Custom API wizard: 0 = closed, 1..4 = steps.
+    var customStep by remember { mutableStateOf(0) }
 
     var stylePack by remember { mutableStateOf(BuiltInStylePacks.youtube) }
     var instruction by remember { mutableStateOf("") }
@@ -149,6 +169,52 @@ fun AiScreen() {
             if (idx <= 0) null else line.substring(0, idx).trim() to line.substring(idx + 1).trim()
         }.toMap(),
     )
+
+    /** Save current config+key, then GET /models (test + list). */
+    fun fetchModels() {
+        store.save(config(), apiKeyInput.ifBlank { null })
+        hasKey = store.hasKey()
+        apiKeyInput = ""
+        val key = store.apiKey()
+        if (key.isNullOrBlank()) {
+            testOk = false
+            testResult = "আগে API key দাও।"
+            return
+        }
+        busy = true
+        testResult = null
+        status = "Model তালিকা আনা হচ্ছে…"
+        val cfg = config()
+        executor.execute {
+            val result = AiClient(cfg, key).listProviderModels()
+            mainHandler.post {
+                busy = false
+                val list = result.getOrNull()
+                if (list != null) {
+                    providerModels = list
+                    testOk = true
+                    val freeCount = list.count { it.isFree }
+                    testResult = "✓ Connection সফল — " + list.size +
+                        "টি model" +
+                        (if (freeCount > 0) " (" + freeCount + "টি Free)" else "")
+                    status = "Model বেছে নাও, tap করলেই save হবে।"
+                } else {
+                    testOk = false
+                    testResult = "✕ Connection ব্যর্থ: " +
+                        (result.exceptionOrNull()?.message ?: "অজানা সমস্যা")
+                }
+            }
+        }
+    }
+
+    // OpenRouter: auto-show the model list when a key is saved.
+    LaunchedEffect(providerId) {
+        if (providerId == "openrouter" && store.hasKey() &&
+            providerModels.isEmpty() && !busy
+        ) {
+            fetchModels()
+        }
+    }
 
     fun loadSilence(current: Project): Pair<List<SilenceRange>, List<Long>> {
         val file = File(context.filesDir, "footage-index-${current.id}.json")
@@ -481,13 +547,22 @@ fun AiScreen() {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("AI Agent (ধাপ ১২: Chat + Activity)", style = MaterialTheme.typography.titleMedium)
-        Text("ধাপ: Analyze → Plan → Propose → Validate → Apply → Review", style = MaterialTheme.typography.bodySmall)
-        Text("এখন: $stage", style = MaterialTheme.typography.bodySmall)
-        Text(status, style = MaterialTheme.typography.bodyMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("AI ✧", style = MaterialTheme.typography.titleMedium, color = Color.White)
+            Text(
+                stage,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFF94A3B8),
+            )
+        }
+        Text(status, style = MaterialTheme.typography.bodySmall, color = Color(0xFFCBD5E1))
 
         Text("Chat (ধাপ ১২)", style = MaterialTheme.typography.titleSmall)
         if (chat.isEmpty()) {
@@ -506,101 +581,401 @@ fun AiScreen() {
             Text("$label: ${message.text}", style = MaterialTheme.typography.bodyMedium)
         }
 
-        Text("Provider", style = MaterialTheme.typography.titleSmall)
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            for (preset in ProviderPresets.all) {
-                FilterChip(
-                    selected = providerId == preset.id,
-                    onClick = {
-                        providerId = preset.id
-                        providerName = preset.name
-                        if (preset.baseUrl.isNotBlank()) baseUrl = preset.baseUrl
-                        if (preset.modelHint.isNotBlank() && providerId != "custom") model = preset.modelHint
+        // ---- Provider redesign: Offline / OpenRouter / Custom ----
+        // Offline toggle, prominent.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    if (offline) {
+                        Brush.linearGradient(listOf(Color(0xFF065F46), Color(0xFF059669)))
+                    } else {
+                        Brush.linearGradient(listOf(Color(0xFF192134), Color(0xFF192134)))
                     },
-                    label = { Text(preset.name) },
                 )
+                .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Offline mode",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        "Key ছাড়াই চলবে (সীমিত নির্দেশ)",
+                        color = Color(0xFFCBD5E1),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(checked = offline, onCheckedChange = { offline = it })
             }
         }
-        if (providerId == "custom") {
-            OutlinedTextField(
-                value = providerName, onValueChange = { providerName = it },
-                label = { Text("Provider-এর নাম") }, modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        OutlinedTextField(
-            value = baseUrl, onValueChange = { baseUrl = it },
-            label = { Text("Base URL") }, modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = model, onValueChange = { model = it },
-            label = { Text("Model") }, modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = apiKeyInput, onValueChange = { apiKeyInput = it },
-            label = { Text(if (hasKey) "API key (সংরক্ষিত আছে, বদলাতে নতুন লেখো)" else "API key") },
-            visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = headersText, onValueChange = { headersText = it },
-            label = { Text("Extra headers (প্রতি লাইনে Name: value)") },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                store.save(config(), apiKeyInput.ifBlank { null })
-                hasKey = store.hasKey()
-                apiKeyInput = ""
-                status = "Provider save হয়েছে। Key ফোনে encrypted থাকে।"
-            }) { Text("Save") }
-            OutlinedButton(
-                enabled = !busy,
-                onClick = {
-                    store.save(config(), apiKeyInput.ifBlank { null })
-                    hasKey = store.hasKey()
-                    apiKeyInput = ""
-                    val key = store.apiKey()
-                    if (key.isNullOrBlank()) {
-                        status = "আগে API key দাও।"
-                        return@OutlinedButton
-                    }
-                    busy = true
-                    status = "Connection পরীক্ষা হচ্ছে…"
-                    val cfg = config()
-                    executor.execute {
-                        val result = AiClient(cfg, key).listModels()
-                        mainHandler.post {
-                            busy = false
-                            result.fold(
-                                onSuccess = { list ->
-                                    models = list
-                                    status = if (list.isEmpty()) {
-                                        "Connection হয়েছে, কিন্তু model তালিকা পাওয়া যায়নি; model নিজে লেখো।"
-                                    } else {
-                                        "Connection সফল। ${list.size}টি model পাওয়া গেছে।"
-                                    }
+
+        if (!offline) {
+            // Two provider option cards only.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((id, title, subtitle) in listOf(
+                    Triple("openrouter", "OpenRouter", "শুধু key দাও, model বেছে নাও"),
+                    Triple("custom", "Custom API", "নিজের model তৈরি করো"),
+                )) {
+                    val selected = providerId == id
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                if (selected) {
+                                    Brush.linearGradient(
+                                        listOf(Color(0xFF2563EB), Color(0xFF1D4ED8)),
+                                    )
+                                } else {
+                                    Brush.linearGradient(
+                                        listOf(Color(0xFF192134), Color(0xFF192134)),
+                                    )
                                 },
-                                onFailure = { status = "Connection ব্যর্থ: ${it.message}" },
+                            )
+                            .border(
+                                if (selected) 2.dp else 1.dp,
+                                if (selected) Color(0xFF60A5FA) else Color(0x22FFFFFF),
+                                RoundedCornerShape(16.dp),
+                            )
+                            .clickable {
+                                providerId = id
+                                testResult = null
+                                if (id == "openrouter") {
+                                    providerName = "OpenRouter"
+                                    baseUrl = ProviderPresets.OPENROUTER_BASE_URL
+                                    headersText = ""
+                                }
+                            }
+                            .padding(12.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                (if (selected) "✓ " else "") + title,
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(
+                                subtitle,
+                                color = Color(0xFFCBD5E1),
+                                style = MaterialTheme.typography.bodySmall,
                             )
                         }
                     }
-                },
-            ) { Text("Test connection") }
-        }
-        if (models.isNotEmpty()) {
-            Text("Model বেছে নাও:", style = MaterialTheme.typography.bodySmall)
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                for (name in models.take(30)) {
-                    FilterChip(
-                        selected = model == name,
-                        onClick = { model = name },
-                        label = { Text(name) },
+                }
+            }
+
+            if (providerId == "openrouter") {
+                // Key only -> live model list.
+                OutlinedTextField(
+                    value = apiKeyInput, onValueChange = { apiKeyInput = it },
+                    label = {
+                        Text(
+                            if (hasKey) {
+                                "OpenRouter API key (save আছে, বদলাতে নতুন লেখো)"
+                            } else {
+                                "OpenRouter API key বসাও"
+                            },
+                        )
+                    },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    enabled = !busy,
+                    onClick = { fetchModels() },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text(if (busy) "আনা হচ্ছে…" else "Model তালিকা আনো / Test করো")
+                }
+                if (model.isNotBlank()) {
+                    Text(
+                        "বাছাই করা model: $model",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF93C5FD),
+                    )
+                }
+                if (providerModels.isNotEmpty()) {
+                    OutlinedTextField(
+                        value = modelSearch, onValueChange = { modelSearch = it },
+                        label = { Text("Model খোঁজো") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = onlyFree,
+                            onClick = { onlyFree = !onlyFree },
+                            label = { Text("শুধু Free") },
+                        )
+                        FilterChip(
+                            selected = !onlyFree,
+                            onClick = { onlyFree = false },
+                            label = { Text("সব model") },
+                        )
+                    }
+                    val visible = ProviderModels.filter(
+                        providerModels, modelSearch, onlyFree,
+                    )
+                    Text(
+                        "${visible.size}টি model (Free আগে)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF94A3B8),
+                    )
+                    for (item in visible.take(60)) {
+                        val selected = model == item.id
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (selected) Color(0xFF1E3A8A) else Color(0xFF192134),
+                                )
+                                .border(
+                                    if (selected) 2.dp else 1.dp,
+                                    if (selected) Color(0xFF60A5FA) else Color(0x1AFFFFFF),
+                                    RoundedCornerShape(14.dp),
+                                )
+                                .clickable {
+                                    model = item.id
+                                    store.save(config(), null)
+                                    status = "Model save হয়েছে: ${item.name}"
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        (if (selected) "✓ " else "") + item.name,
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                    )
+                                    Text(
+                                        item.id,
+                                        color = Color(0xFF94A3B8),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                    )
+                                }
+                                if (item.isFree) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(Color(0xFF059669))
+                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                    ) {
+                                        Text(
+                                            "Free",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelSmall,
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        item.priceLabel(),
+                                        color = Color(0xFF94A3B8),
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Custom API: summary card + step-by-step wizard.
+                if (customStep == 0) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF192134))
+                            .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(16.dp))
+                            .padding(14.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                providerName.ifBlank { "Custom model" },
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(
+                                listOf(model, baseUrl).filter { it.isNotBlank() }
+                                    .joinToString(" • ")
+                                    .ifBlank { "এখনো তৈরি হয়নি" },
+                                color = Color(0xFF94A3B8),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Text(
+                                if (hasKey) "Key save আছে 🔒" else "Key নেই",
+                                color = Color(0xFF94A3B8),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = { customStep = 1 },
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Text("＋ নতুন Model তৈরি করো")
+                    }
+                    if (model.isNotBlank() && baseUrl.isNotBlank()) {
+                        OutlinedButton(
+                            enabled = !busy,
+                            onClick = { fetchModels() },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Test connection") }
+                    }
+                } else {
+                    // Wizard card with step indicator.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFF192134))
+                            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp))
+                            .padding(16.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                for (step in 1..4) {
+                                    Box(
+                                        modifier = Modifier
+                                            .height(6.dp)
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(
+                                                if (step <= customStep) {
+                                                    Color(0xFF2563EB)
+                                                } else {
+                                                    Color(0xFF334155)
+                                                },
+                                            ),
+                                    )
+                                }
+                            }
+                            Text(
+                                "ধাপ $customStep/৪ — " + when (customStep) {
+                                    1 -> "Model-এর নাম"
+                                    2 -> "Model ID"
+                                    3 -> "API base URL"
+                                    else -> "API key"
+                                },
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            when (customStep) {
+                                1 -> OutlinedTextField(
+                                    value = providerName,
+                                    onValueChange = { providerName = it },
+                                    label = { Text("নাম (যেমন: আমার Model)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                2 -> OutlinedTextField(
+                                    value = model, onValueChange = { model = it },
+                                    label = { Text("Model ID (provider যেটা দেয়)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                3 -> OutlinedTextField(
+                                    value = baseUrl, onValueChange = { baseUrl = it },
+                                    label = { Text("Base URL (https://…)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                else -> {
+                                    OutlinedTextField(
+                                        value = apiKeyInput,
+                                        onValueChange = { apiKeyInput = it },
+                                        label = {
+                                            Text(
+                                                if (hasKey) {
+                                                    "API key (save আছে, বদলাতে নতুন)"
+                                                } else {
+                                                    "API key"
+                                                },
+                                            )
+                                        },
+                                        visualTransformation =
+                                            PasswordVisualTransformation(),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    OutlinedTextField(
+                                        value = headersText,
+                                        onValueChange = { headersText = it },
+                                        label = {
+                                            Text("Extra headers (ঐচ্ছিক, Name: value)")
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    Text(
+                                        "Key ফোনে encrypted থাকে, কোথাও log হয় না।",
+                                        color = Color(0xFF94A3B8),
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                            }
+                            val stepValid = when (customStep) {
+                                1 -> providerName.isNotBlank()
+                                2 -> model.isNotBlank()
+                                3 -> baseUrl.trim().startsWith("http")
+                                else -> apiKeyInput.isNotBlank() || hasKey
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = {
+                                    if (customStep > 1) customStep-- else customStep = 0
+                                }) { Text("← পেছনে") }
+                                if (customStep < 4) {
+                                    Button(
+                                        enabled = stepValid,
+                                        onClick = { customStep++ },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(12.dp),
+                                    ) { Text("পরের ধাপ →") }
+                                } else {
+                                    Button(
+                                        enabled = stepValid && !busy,
+                                        onClick = {
+                                            fetchModels()
+                                            customStep = 0
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(12.dp),
+                                    ) { Text("Save + Test ✓") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Test result card.
+            testResult?.let { result ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (testOk) Color(0xFF064E3B) else Color(0xFF7F1D1D),
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        result,
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                 }
             }
@@ -625,10 +1000,6 @@ fun AiScreen() {
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Offline test mode (key ছাড়া)", modifier = Modifier.weight(1f))
-            Switch(checked = offline, onCheckedChange = { offline = it })
-        }
         OutlinedTextField(
             value = instruction, onValueChange = { instruction = it },
             label = { Text("Chat-এ নির্দেশ লেখো (যেমন: title দাও: আমার ভিডিও)") },

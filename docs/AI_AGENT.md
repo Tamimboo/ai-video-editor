@@ -9,17 +9,32 @@ TimelineCommand-এ বদলে timeline engine দিয়ে পুরো ro
 Apply-এর পর এক Undo-তে পুরো AI round ফেরত যায়।
 
 ## Provider
-Preset: Gemini, OpenRouter, OpenAI, Groq, Together, DeepSeek +
-Custom API (নাম, base URL, key, model, extra headers)। সবাই
-OpenAI-compatible `POST {base}/chat/completions`, Bearer key।
-Base URL 2026-12-28 web search দিয়ে যাচাই করা; model-এর নাম
-বদলায় বলে user নিজে বদলাতে পারে, Test connection-এ
-`GET /models` থেকে তালিকা আনার চেষ্টা হয়।
-API key Android Keystore AES-GCM দিয়ে encrypted হয়ে ফোনে থাকে;
-code/APK/log-এ কখনো নয়। Antigravity login নেই (third-party
-app-এ সমর্থিত নয়)। Cloud-এ শুধু project সারাংশ (clip সময়,
-subtitle লেখা, নীরব অংশ) যায়, সম্মতির পর, provider-এর নাম
-দেখিয়ে; video ফাইল যায় না।
+Tamim-এর সিদ্ধান্ত (2026-12-28): UI-তে শুধু দুটি অপশন —
+**OpenRouter** preset আর **Custom API**। Gemini/OpenAI/Groq/
+Together/DeepSeek preset সরানো হয়েছে; engine generic
+OpenAI-compatible (`POST {base}/chat/completions`, Bearer key),
+তাই যেকোনো provider Custom দিয়ে চলবে। পুরনো preset-এর save
+করা URL/model/key থাকলে সেটা Custom হিসেবে থেকে যায়।
+
+- OpenRouter: user শুধু API key বসায় → app
+  `GET https://openrouter.ai/api/v1/models` থেকে live model
+  তালিকা আনে (endpoint/response 2026-12-28 যাচাই: `data[]`-এ
+  id, name, context_length, `pricing.prompt/completion` প্রতি
+  token-এর দাম string হিসেবে; "0" = free, "-1" = dynamic/অজানা
+  — free নয়, `:free` suffix-ও free)। Search, "শুধু Free" filter,
+  Free badge, দাম (প্রতি 1M token); tap করলেই model save।
+  Key থাকলে তালিকা নিজে থেকে আসে। Test connection একই
+  fetch দিয়ে হয়, ফলাফল card-এ দেখায়।
+- Custom API: "＋ নতুন Model তৈরি করো" → ধাপে ধাপে wizard
+  (১ নাম, ২ Model ID, ৩ base URL, ৪ API key + ঐচ্ছিক extra
+  headers), step indicator, পেছনে/পরের বোতাম, শেষে Save+Test
+  ও ফলাফল card।
+- Offline mode বড় toggle card হিসেবে সবার উপরে।
+API key Android Keystore AES-GCM দিয়ে encrypted হয়ে ফোনে থাকে,
+masked দেখায়; code/APK/log-এ কখনো নয়। Antigravity login নেই
+(third-party app-এ সমর্থিত নয়)। Cloud-এ শুধু project সারাংশ
+(clip সময়, subtitle লেখা, নীরব অংশ) যায়, সম্মতির পর,
+provider-এর নাম দেখিয়ে; video ফাইল যায় না।
 
 ## Tool schema
 cut_range, split_clip, move_clip, trim_clip, delete_clip,

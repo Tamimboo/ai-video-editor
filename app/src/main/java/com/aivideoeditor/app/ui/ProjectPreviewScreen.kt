@@ -2,6 +2,7 @@ package com.aivideoeditor.app.ui
 
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -118,13 +119,15 @@ fun ProjectPreviewScreen(compact: Boolean = false) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(if (compact) 8.dp else 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(if (compact) 6.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 12.dp),
     ) {
         if (!compact) {
             Text("Preview (project timeline)", style = MaterialTheme.typography.titleMedium)
         }
-        Text(status, style = MaterialTheme.typography.bodySmall)
+        if (!compact || durationMs <= 0L) {
+            Text(status, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+        }
 
         if (compareBeforeJson != null && currentProject != null) {
             Text(
@@ -155,7 +158,7 @@ fun ProjectPreviewScreen(compact: Boolean = false) {
         }
 
         val pack = StylePackSupport.byId(currentProject?.stylePackId)
-        if (pack != null) {
+        if (pack != null && !compact) {
             Text(
                 "Style Pack: ${pack.id} (${pack.aspectWidth}:${pack.aspectHeight})। " +
                     StylePackSupport.hintBn(pack),
@@ -191,18 +194,32 @@ fun ProjectPreviewScreen(compact: Boolean = false) {
                     .fillMaxSize()
                     .graphicsLayer {
                         rotationZ =
-                            (currentSegment?.transform?.rotationDegrees ?: 0.0).toFloat()
+                            ((currentSegment?.transform?.rotationDegrees ?: 0.0) +
+                                effectState.rotationDeg).toFloat()
                         val scale = ((currentSegment?.transform?.scale ?: 1.0) *
                             transitionState.scale * effectState.scale).toFloat()
                         scaleX = scale
                         scaleY = scale
-                        alpha = transitionState.alpha.toFloat()
+                        alpha = (transitionState.alpha * effectState.alpha).toFloat()
                         translationX = ((transitionState.offsetXFraction +
                             effectState.offsetXFraction) * size.width).toFloat()
                         translationY = (effectState.offsetYFraction * size.height).toFloat()
-                        val color = currentSegment?.color
-                        if (color != null && color != ColorSettings()) {
-                            colorFilter = ColorFilter.colorMatrix(colorMatrixFor(color))
+                        // Colour look + colour-FX effects in one matrix.
+                        val base = currentSegment?.color ?: ColorSettings()
+                        val merged = base.copy(
+                            saturation = (base.saturation + effectState.saturationDelta)
+                                .coerceIn(-1.0, 1.0),
+                            temperature = (base.temperature + effectState.temperatureDelta)
+                                .coerceIn(-1.0, 1.0),
+                            contrast = (base.contrast + effectState.contrastDelta)
+                                .coerceIn(-1.0, 1.0),
+                            exposure = (base.exposure + effectState.brightnessDelta)
+                                .coerceIn(-1.0, 1.0),
+                        )
+                        if (merged != ColorSettings() || effectState.invertAmount > 0.01) {
+                            colorFilter = ColorFilter.colorMatrix(
+                                colorMatrixFor(merged, effectState.invertAmount),
+                            )
                         }
                     },
             )
@@ -253,6 +270,69 @@ fun ProjectPreviewScreen(compact: Boolean = false) {
                     }
                 }
             }
+            // Effects round overlays: glow, blur approx, letterbox,
+            // border, flash, fade. Blur is an honest approximation
+            // (soft white veil + slight scale), not a real blur.
+            if (effectState.glowAmount > 0.01) {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(
+                                    alpha = (effectState.glowAmount * 0.35).toFloat(),
+                                ),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
+                )
+            }
+            if (effectState.blurAmount > 0.01) {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Color.White.copy(alpha = (effectState.blurAmount * 0.16).toFloat()),
+                    ),
+                )
+            }
+            if (effectState.letterboxFraction > 0.005) {
+                Column(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .weight(effectState.letterboxFraction.toFloat())
+                            .background(Color.Black),
+                    )
+                    Box(Modifier.fillMaxWidth().weight(1f))
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .weight(effectState.letterboxFraction.toFloat())
+                            .background(Color.Black),
+                    )
+                }
+            }
+            if (effectState.borderStrength > 0.01) {
+                Box(
+                    Modifier.fillMaxSize().border(
+                        width = (2 + effectState.borderStrength * 8).dp,
+                        color = Color.White.copy(
+                            alpha = (0.35 + effectState.borderStrength * 0.65).toFloat(),
+                        ),
+                    ),
+                )
+            }
+            if (effectState.flashAlpha > 0.01) {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Color.White.copy(alpha = effectState.flashAlpha.toFloat()),
+                    ),
+                )
+            }
+            if (effectState.blackAlpha > 0.01) {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Color.Black.copy(alpha = effectState.blackAlpha.toFloat()),
+                    ),
+                )
+            }
             // Step 13: MG1 graphics over the video.
             engine.activeMgSegments(positionMs).forEach { segment ->
                 MgOverlay(segment, positionMs, Modifier.fillMaxSize())
@@ -280,11 +360,12 @@ fun ProjectPreviewScreen(compact: Boolean = false) {
                 }
             }
         }
-        Text(
-            "Graphics (Title/Lower Third) Preview-তে animationসহ দেখা যায়; " +
-                "export-এ স্থির ছবি হিসেবে বসে (animation export ধাপ ১৫)।",
-            style = MaterialTheme.typography.bodySmall,
-        )
+        if (!compact) {
+            Text(
+                "Graphics Preview-তে animationসহ দেখা যায়; export-এ ধাপে ধাপে বসে।",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
 
         if (durationMs > 0L) {
             Slider(
@@ -301,19 +382,23 @@ fun ProjectPreviewScreen(compact: Boolean = false) {
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Button(onClick = {
-                runCatching { engine.play() }.onSuccess { playing = true }
-            }) { Text("Play") }
-            OutlinedButton(onClick = {
-                engine.pause()
-                playing = false
-                positionMs = engine.currentPositionMs()
-            }) { Text("Pause") }
+                if (playing) {
+                    engine.pause()
+                    playing = false
+                    positionMs = engine.currentPositionMs()
+                } else {
+                    runCatching { engine.play() }.onSuccess { playing = true }
+                }
+            }) { Text(if (playing) "❚❚ Pause" else "▶ Play") }
             OutlinedButton(onClick = {
                 engine.seekTo(0L)
                 positionMs = 0L
-            }) { Text("শুরুতে যাও") }
+            }) { Text("↺ শুরু") }
         }
     }
 }
@@ -323,7 +408,7 @@ fun ProjectPreviewScreen(compact: Boolean = false) {
  * (exposure) and temperature in one ColorMatrix. Export uses the
  * matching Media3 effects, so preview/export agree approximately.
  */
-private fun colorMatrixFor(color: ColorSettings): ColorMatrix {
+private fun colorMatrixFor(color: ColorSettings, invertAmount: Double = 0.0): ColorMatrix {
     val saturation = (1.0 + color.saturation).toFloat()
     val sat = ColorMatrix().apply { setToSaturation(saturation) }
     val contrast = (1.0 + color.contrast).toFloat()
@@ -337,10 +422,29 @@ private fun colorMatrixFor(color: ColorSettings): ColorMatrix {
             0f, 0f, 0f, 1f, 0f,
         ),
     )
-    return ColorMatrix().apply {
+    val result = ColorMatrix().apply {
         set(adjust)
         timesAssign(sat)
     }
+    if (invertAmount > 0.01) {
+        // Blend towards inverted colours: diag 1-2a, offset 255a.
+        val a = invertAmount.toFloat()
+        val diag = 1f - 2f * a
+        val offset = 255f * a
+        val invert = ColorMatrix(
+            floatArrayOf(
+                diag, 0f, 0f, 0f, offset,
+                0f, diag, 0f, 0f, offset,
+                0f, 0f, diag, 0f, offset,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        )
+        return ColorMatrix().apply {
+            set(invert)
+            timesAssign(result)
+        }
+    }
+    return result
 }
 
 /** Frame-accurate timecode HH:MM:SS:FF (editor convention). */

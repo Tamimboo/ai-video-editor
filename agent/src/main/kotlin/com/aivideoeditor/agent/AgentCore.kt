@@ -67,18 +67,17 @@ data class SilenceRange(val startMs: Long, val endMs: Long)
 object ProviderPresets {
     data class Preset(val id: String, val name: String, val baseUrl: String, val modelHint: String)
 
-    // Base URLs re-verified by web search on 2026-12-28. All speak
-    // OpenAI-compatible POST {base}/chat/completions with a Bearer
-    // key. Model names change often, so the user can always edit.
+    // Tamim's decision (2026-12-28): only OpenRouter preset +
+    // Custom API in the UI. The engine stays generic
+    // OpenAI-compatible, so any provider works through Custom.
+    // OpenRouter base URL verified 2026-12-28; the model list is
+    // fetched live from GET {base}/models, no hard-coded model.
     val all: List<Preset> = listOf(
-        Preset("gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
-        Preset("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
-        Preset("openai", "OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
-        Preset("groq", "Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
-        Preset("together", "Together", "https://api.together.xyz/v1", "meta-llama/Llama-3.3-70B-Instruct-Turbo"),
-        Preset("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
+        Preset("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", ""),
         Preset("custom", "Custom API", "", ""),
     )
+
+    const val OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 }
 
 object AgentPrompt {
@@ -92,7 +91,7 @@ Tools (use ONLY these; times are milliseconds on the timeline):
 - set_speed {clipId, speed} speed 0.25..4
 - add_transition {clipId, type, durationMs} type: fade, dissolve, slide, zoom, wipe, dip-to-black
 - set_style_pack {stylePackId} one of youtube-v1, shorts-v1, documentary-v1, cinematic-v1, cinematic-169-v1, advertisement-v1, advertisement-square-v1, advertisement-vertical-v1
-- set_effects {clipId, effects:[{type, value}]} type: ken-burns (zoom 1..1.6), shake (0..1), vignette (0..1), grain (0..1); empty list removes effects
+- set_effects {clipId, effects:[{type, value}]} type: ken-burns (zoom 1..1.6), zoom-out (0..0.6), pan-left, pan-right, shake, bounce, spin-slow, blur-approx, glow, vignette, grain, mono-fx, warm-fx, cool-fx, vivid-fx, faded-fx, invert, letterbox, border-frame, flash, fade-in, fade-out (value 0..1 unless noted); several effects can stack; empty list removes effects
 - add_music {trackId, sourceId, startMs, sourceInMs, sourceOutMs} sourceId must be an imported media id
 - add_captions {trackId, captions:[{text, startMs, endMs}]}
 - apply_look {clipId (optional, omit for all video), lookId, saturation, temperature, exposure, contrast} lookId: natural, warm, cool, mono, teal-orange, vivid, faded-film; values -1..1
@@ -432,6 +431,31 @@ object RuleCritic {
  * without any API key. It is not a replacement for a real model.
  */
 object FakePlanner {
+    /** Offline keyword -> effect type (English + Bengali). */
+    private fun effectTypeFor(text: String): String? = when {
+        "zoom out" in text || "zoom-out" in text -> EffectPresets.ZOOM_OUT
+        "pan left" in text || "বামে pan" in text -> EffectPresets.PAN_LEFT
+        "pan right" in text || "ডানে pan" in text || "pan" in text -> EffectPresets.PAN_RIGHT
+        "blur" in text || "ঝাপসা" in text -> EffectPresets.BLUR
+        "glow" in text || "আলোর ঝলক" in text -> EffectPresets.GLOW
+        "invert" in text || "রঙ উল্টো" in text -> EffectPresets.INVERT
+        "letterbox" in text || "কালো বার" in text -> EffectPresets.LETTERBOX
+        "bounce" in text || "লাফ" in text -> EffectPresets.BOUNCE
+        "spin" in text || "ধীরে ঘোর" in text -> EffectPresets.SPIN_SLOW
+        "shake" in text || "কাঁপ" in text -> EffectPresets.SHAKE
+        "grain" in text -> EffectPresets.GRAIN
+        "flash" in text || "ঝলক" in text -> EffectPresets.FLASH
+        "border" in text || "ফ্রেম দাও" in text -> EffectPresets.BORDER_FRAME
+        "fade in" in text || "fade-in" in text -> EffectPresets.FADE_IN
+        "fade out" in text || "fade-out" in text -> EffectPresets.FADE_OUT
+        "mono effect" in text -> EffectPresets.MONO_FX
+        "warm effect" in text -> EffectPresets.WARM_FX
+        "cool effect" in text -> EffectPresets.COOL_FX
+        "vivid effect" in text -> EffectPresets.VIVID_FX
+        "faded" in text -> EffectPresets.FADED_FX
+        else -> null
+    }
+
     fun plan(
         instruction: String,
         project: Project,
@@ -592,6 +616,20 @@ object FakePlanner {
                 add("set_style_pack", "Documentary pack", SetStylePack("documentary-v1", CreatedBy.AI, "pack", 0.9))
             "advertisement" in text || "বিজ্ঞাপন" in text || " ad " in " $text " ->
                 add("set_style_pack", "Advertisement pack", SetStylePack("advertisement-v1", CreatedBy.AI, "pack", 0.9))
+            effectTypeFor(text) != null -> {
+                val type = effectTypeFor(text)!!
+                if (firstVideo == null) questions += "Video clip নেই।"
+                else add(
+                    "set_effects",
+                    "Effect: " + (EffectPresets.byType(type)?.nameBn ?: type),
+                    SetEffects(
+                        firstVideo.id,
+                        firstVideo.effects.filter { it.type != type } +
+                            EffectPresets.make(type, idGen())!!,
+                        CreatedBy.AI, "effect $type", 0.9,
+                    ),
+                )
+            }
             "zoom" in text || "ken burns" in text -> {
                 if (firstVideo == null) questions += "Video clip নেই।"
                 else add(
@@ -658,7 +696,7 @@ object FakePlanner {
                 )
             }
             else -> questions += "Offline test mode এই নির্দেশ বোঝে না। API key দিয়ে আসল মডেল ব্যবহার করো, " +
-                "অথবা লেখো: নীরব অংশ কাটো / speed 1.5 / mono / warm / fade / volume 80% / ঘোরাও / title দাও: আমার ভিডিও / lower third: নাম / cinematic / documentary / বিজ্ঞাপন / zoom / vignette / vivid।"
+                "অথবা লেখো: নীরব অংশ কাটো / speed 1.5 / mono / warm / fade / volume 80% / ঘোরাও / title দাও: আমার ভিডিও / lower third: নাম / cinematic / documentary / বিজ্ঞাপন / zoom / vignette / vivid / blur / glow / invert / letterbox / bounce / spin / shake / flash।"
         }
         return AgentPlan("Rough", "Offline test plan", actions, questions)
     }

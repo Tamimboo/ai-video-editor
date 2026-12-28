@@ -515,3 +515,55 @@
 - Fix: big full-width "＋ নতুন Project তৈরি করো" button + clearer sheet/CREATE label; editor opens on Media panel with "＋ ভিডিও যোগ করো"; empty preview tells user to tap Media.
 - Every bottom-toolbar tool now opens ONLY its own panel: Media (import + clip list), Audio (music/voice/volume/fade/ducking/beat), Text (text/sticker), Graphics (templates/shape/chart/keyframe/brand/Lottie), Effects, Transition, Colour, Subtitle, AI, Export, More; Timeline panel = clip edit + Style Packs. Timeline tracks stay visible above each panel.
 - shadcn used as design inspiration only (queried via connected shadcn MCP): clean hierarchy, rounded corners, subtle borders, consistent spacing translated to Compose Material3 dark theme; no web code copied.
+
+## Effects + UI polish round (2026-12-28, Tamim phone feedback)
+- Tamim: Effects-এ প্রায় কোনো effect নেই; UI আরও ছোট (minimize)
+  আর আরও সুন্দর করতে হবে।
+- Effects library এখন ২২টি preset, ৪ category (Motion/নড়াচড়া,
+  Blur-Glow/ঝাপসা-আলো, Colour FX/রঙ, Overlay/ফ্রেম): Zoom In
+  (ken-burns, পুরনো নামই), Zoom Out, Pan বামে/ডানে, Shake,
+  Bounce, Spin ধীরে, Blur, Glow, Vignette, Grain, Mono, Warm,
+  Cool, Vivid, Faded, Invert, Letterbox, Border, Flash,
+  Fade In, Fade Out। একসঙ্গে অনেকগুলো stack হয়।
+- Preview: transform (scale/offset/rotation), colour matrix
+  (saturation/temperature/contrast/invert), overlay
+  (letterbox/border/flash/fade/glow/vignette/grain) সব apply হয়।
+  Blur আসল blur নয় — নরম সাদা আস্তরণ + হালকা scale দিয়ে
+  কাছাকাছি, panel-এ সৎভাবে লেখা।
+- Export: colour FX Media3 Hsl/Rgb/Brightness/Contrast দিয়ে,
+  zoom/pan/bounce/spin stepped scale+rotation, letterbox/border/
+  flash/fade/glow/vignette/grain stepped bitmap overlay। সৎ
+  সীমাবদ্ধতা: Invert শুধু Preview (export-এ এখনো নয়), Blur
+  export-এও কাছাকাছি, Pan/Bounce-এর offset export-এ আসে না
+  (শুধু scale অংশ), Shake export-এ stepped pulse।
+- Effects panel: category chip, gradient tile grid, tap-এ
+  চালু/বন্ধ, ✓ চিহ্ন, শক্তির slider, "সব বন্ধ" বোতাম, ছোট
+  বাংলা label।
+- UI minimize: panel-এর লেখা কম, spacing টাইট, toolbar compact,
+  active tool আবার tap করলে panel লুকিয়ে preview বড় হয়
+  (drag-handle-এ tap করলেও), AnimatedVisibility transition।
+- Beautify: গোল corner, gradient tile/project card, chip,
+  সুন্দর empty state; shadcn + UI UX Pro Max থেকে design ধারণা
+  মাত্র, কোনো web code copy নয়।
+- AI: `set_effects` সব নতুন type নেয়; offline phrase —
+  blur/ঝাপসা, glow, invert, letterbox, bounce, spin, shake,
+  flash, pan, zoom out ইত্যাদি।
+
+পরীক্ষিত:
+- Cloud CI-তে unit test/lint/APK (PR-এর CI ফল দেখো)।
+
+অপরীক্ষিত:
+- Oppo A95-এ নতুন effect-গুলোর চেহারা, tile grid, panel
+  লুকানো, export-এ effect মেলা — Tamim-এর ফোন পরীক্ষা বাকি।
+
+### Provider redesign (একই round, Tamim-এর নতুন নির্দেশ)
+- API UI খুব খারাপ ছিল; এখন শুধু OpenRouter + Custom API।
+  OpenRouter-এ শুধু key বসালেই live model তালিকা আসে
+  (search, "শুধু Free" filter, Free badge, দাম), tap-এ save।
+  Custom API ধাপে ধাপে wizard (নাম → Model ID → base URL →
+  key/headers), Save+Test ফলাফল card। Offline toggle বড় card।
+- পুরনো preset (Gemini ইত্যাদি) save থাকলে Custom হিসেবে
+  থেকে যায়, key/URL/model হারায় না। Key Keystore-encrypted,
+  masked, log হয় না। Model-list parsing/free detection-এর
+  unit test আছে (`ProviderModelsTest`)।
+- অপরীক্ষিত: আসল OpenRouter key দিয়ে ফোনে তালিকা/test।
