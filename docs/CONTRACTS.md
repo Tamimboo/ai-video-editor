@@ -54,7 +54,10 @@ Room-এ (ধাপ ৫)। অজানা field পড়ার সময় �
 ## Command নাম (AI tool নামের সঙ্গে মিলিয়ে)
 `cut_range`, `split_clip`, `move_clip`, `trim_clip`, `delete_clip`,
 `add_clip`, `set_speed`, `add_transition`, `add_music`,
-`add_captions`, `apply_look`, `set_locked`।
+`add_captions`, `apply_look`, `set_locked`, `set_transform`।
+(`set_transform` ধাপ ৮-এ যোগ হয়েছে — additive বদল, Tamim-এর
+স্থায়ী অনুমতির মধ্যে; crop/rotate/scale-এর জন্য, Transform field
+ধাপ ৩ থেকেই ছিল।)
 Kotlin type: `CutRange`, `SplitClip`, ইত্যাদি (`Commands.kt`)।
 
 ## Preview / Export

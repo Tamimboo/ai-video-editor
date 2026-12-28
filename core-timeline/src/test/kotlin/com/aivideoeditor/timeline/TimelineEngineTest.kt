@@ -200,4 +200,32 @@ class TimelineEngineTest {
         assertEquals(10_000L, plan.durationMs)
         assertEquals(PROJECT_FORMAT_VERSION, plan.projectVersion)
     }
+
+    @Test
+    fun setTransformAppliesAndRejectsBadCrop() {
+        val engine = engine()
+        val p = project(clip("a", 0L))
+        val rotated = applied(
+            engine.apply(
+                p,
+                SetTransform(
+                    "a",
+                    Transform(rotationDegrees = 90.0, cropLeftFraction = 0.1, cropRightFraction = 0.1),
+                    CreatedBy.USER,
+                ),
+                null,
+            ),
+        )
+        assertEquals(90.0, rotated.clipById("a")!!.transform.rotationDegrees, 0.0)
+        val bad = engine.apply(
+            p,
+            SetTransform(
+                "a",
+                Transform(cropLeftFraction = 0.6, cropRightFraction = 0.6),
+                CreatedBy.USER,
+            ),
+            null,
+        )
+        assertTrue(rejectedCodes(bad).isNotEmpty())
+    }
 }

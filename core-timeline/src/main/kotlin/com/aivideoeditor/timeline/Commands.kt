@@ -103,6 +103,17 @@ data class ApplyLook(
     override val confidence: Double? = null,
 ) : TimelineCommand
 
+/** Added in step 8 (additive contract change, noted in docs/PROGRESS.md):
+ * crop/rotate/scale need a validated command; Transform fields already
+ * existed in the step 3 model. */
+data class SetTransform(
+    val clipId: String,
+    val transform: Transform,
+    override val actor: CreatedBy,
+    override val reason: String? = null,
+    override val confidence: Double? = null,
+) : TimelineCommand
+
 data class SetLocked(
     val clipId: String,
     val locked: Boolean,

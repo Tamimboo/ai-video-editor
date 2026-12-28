@@ -1,7 +1,9 @@
 package com.aivideoeditor.app.ui
 
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -21,7 +23,13 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -74,6 +82,8 @@ fun ProjectPreviewScreen() {
             override fun run() {
                 if (playing) {
                     positionMs = engine.currentPositionMs()
+                    val segment = engine.currentVideoSegment(positionMs)
+                    if (segment != null) engine.applySpeed(segment.speed.toFloat())
                     handler.postDelayed(this, 250L)
                 }
             }
@@ -91,16 +101,62 @@ fun ProjectPreviewScreen() {
         Text("Preview (ধাপ ৬: project timeline)", style = MaterialTheme.typography.titleMedium)
         Text(status, style = MaterialTheme.typography.bodyMedium)
 
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = engine.videoPlayer
-                    useController = false
-                }
-            },
+        val currentSegment = engine.currentVideoSegment(positionMs)
+        val saturation = 1.0 + (currentSegment?.color?.saturation ?: 0.0)
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 9f),
+                .aspectRatio(16f / 9f)
+                .background(Color.Black),
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        player = engine.videoPlayer
+                        useController = false
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        rotationZ =
+                            (currentSegment?.transform?.rotationDegrees ?: 0.0).toFloat()
+                        val scale = (currentSegment?.transform?.scale ?: 1.0).toFloat()
+                        scaleX = scale
+                        scaleY = scale
+                        if (saturation != 1.0) {
+                            colorFilter = ColorFilter.colorMatrix(
+                                ColorMatrix().apply { setToSaturation(saturation.toFloat()) },
+                            )
+                        }
+                    },
+            )
+            val texts = engine.activeTexts(positionMs)
+            if (texts.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    texts.forEach { segment ->
+                        Text(
+                            segment.text ?: "",
+                            color = Color.White,
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            "Text/sticker, ঘূর্ণন ও filter Preview-তে দেখা যায়; export-এ speed ও " +
+                "saturation যায়, text/crop/ঘূর্ণন export এখনো বাকি।",
+            style = MaterialTheme.typography.bodySmall,
         )
 
         if (durationMs > 0L) {

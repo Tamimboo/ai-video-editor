@@ -118,7 +118,7 @@
   (Tamim-এর ফোন পরীক্ষা বাকি)।
 - একাধিক clip পরপর মসৃণ চলা, music sync।
 
-## ধাপ ৭ — চলছে
+## ধাপ ৭ — সম্পন্ন
 - নতুন Timeline tab (Project | Timeline | Preview | Export | Bangla ASR):
   ছয়টি track row-তে clip block, horizontal scroll, zoom in/out,
   ruler-এ tap/drag করে playhead, clip tap করে select, clip টেনে
@@ -129,8 +129,37 @@
   extraction পরে। নতুন library নেই।
 
 পরীক্ষিত:
-- Cloud CI-তে test ও APK build (PR-এর CI ফল দেখো)।
+- Cloud CI সফল; PR #8 main-এ merge হয়েছে (Tamim-এর স্থায়ী
+  অনুমতিতে, 2026-12-28)।
 
 অপরীক্ষিত:
 - Oppo A95-এ timeline drag/trim/zoom মসৃণ চলা।
 - ৫০টি clip নিয়ে মসৃণ চলা (ধাপের সমাপ্তি শর্ত)।
+
+## ধাপ ৮ — চলছে
+- Timeline screen-এ manual tools: playhead-এ split, delete,
+  আগের/পরের clip-এর সঙ্গে জায়গা বদল (reorder), speed
+  0.5/1/1.5/2x, ৯০° ঘূর্ণন, crop preset ঘূর্ণায়মান, filter
+  (স্বাভাবিক/Warm/Cool/Mono), playhead-এ text ও sticker যোগ
+  (overlay track, ৩ সেকেন্ড)। সব বদল engine command দিয়ে,
+  autosave ও undo/redoসহ।
+- চুক্তিতে additive বদল: নতুন `SetTransform` command ও
+  `TRANSFORM_CHANGED` event (crop/rotate-এর জন্য; Transform
+  field ধাপ ৩ থেকেই ছিল)। `docs/CONTRACTS.md`-তে নোট আছে।
+- Project JSON-এ এখন transform save/load হয় (আগে হতো না;
+  পুরোনো ফাইলে transform না থাকলে default, backward compatible)।
+- Preview-তে text/sticker overlay, ঘূর্ণন ও saturation filter
+  দেখা যায়; speed অনুযায়ী preview চলে। Export-এ speed
+  (SpeedProvider) ও saturation (Media3 HslAdjustment) যায়।
+- নতুন library নেই।
+
+পরীক্ষিত:
+- Cloud CI-তে test ও APK build (PR-এর CI ফল দেখো)।
+
+অপরীক্ষিত:
+- Oppo A95-এ সব manual tool, preview overlay/ঘূর্ণন/filter,
+  export-এ speed/filter ঠিক আসা।
+- Export-এ text/sticker, crop ও ঘূর্ণন এখনো আসে না
+  (preview-তে দেখা যায়); পরে motion graphics ধাপে আসবে।
+- Warm/Cool-এর temperature অংশ preview/export-এ এখনো
+  প্রয়োগ হয় না, শুধু saturation অংশ হয়।

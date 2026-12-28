@@ -127,6 +127,24 @@ class DefaultTimelineEngine(
                 if (command.clipId != null) requireClip(project, command.clipId, command.actor, errors)
             }
 
+            is SetTransform -> {
+                requireClip(project, command.clipId, command.actor, errors)
+                val tr = command.transform
+                val cropOk = listOf(
+                    tr.cropLeftFraction, tr.cropRightFraction,
+                    tr.cropTopFraction, tr.cropBottomFraction,
+                ).all { it in 0.0..0.9 } &&
+                    tr.cropLeftFraction + tr.cropRightFraction < 1.0 &&
+                    tr.cropTopFraction + tr.cropBottomFraction < 1.0
+                if (tr.scale <= 0.0 || tr.opacity !in 0.0..1.0 || !cropOk) {
+                    errors += err(
+                        ValidationErrorCode.INVALID_TIME_RANGE,
+                        "transform scale/opacity/crop out of range",
+                        command.clipId,
+                    )
+                }
+            }
+
             is SetLocked -> {
                 // Only the user locks/unlocks; AI cannot unlock its way in.
                 val clip = project.clipById(command.clipId)
@@ -257,6 +275,13 @@ class DefaultTimelineEngine(
                     replaceClip(project, clip.id, changed) to
                         listOf(event(TimelineEventType.LOOK_APPLIED, clip, changed, command, roundId))
                 }
+            }
+
+            is SetTransform -> {
+                val clip = project.clipById(command.clipId)!!
+                val changed = clip.copy(transform = command.transform)
+                replaceClip(project, clip.id, changed) to
+                    listOf(event(TimelineEventType.TRANSFORM_CHANGED, clip, changed, command, roundId))
             }
 
             is SetLocked -> {
