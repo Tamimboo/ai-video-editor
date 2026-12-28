@@ -13,7 +13,7 @@
   (provider নাম, base URL, API key, model; key ফোনে encrypted,
   কোড/APK/log-এ নয়, পাঠানোর আগে সম্মতি)।
 
-## ধাপ ১ — main-এ merge করা, ফোন পরীক্ষা বাকি
+## ধাপ ১ — সম্পন্ন
 - PR #1 merge হয়েছে: `:app`, `:core-timeline`, `:media`,
   `:analysis`, `:agent`, `:models` module, Jetpack Compose,
   minSdk 26, GitHub Actions CI (test, lint, debug APK, artifact)।
@@ -23,20 +23,39 @@
 
 পরীক্ষিত:
 - Main-এর Android CI সফল, `app-debug-apk` artifact তৈরি হয়েছে।
+- Tamim Oppo A95-এ APK install করেছেন, অ্যাপ খুলে শুধু
+  "AI Video Editor" দেখা গেছে (2026-12-28)।
 
 অপরীক্ষিত:
-- APK Oppo A95-এ install ও খোলে কি না।
 - 4 GB RAM / Android 8 ফোনে চলা।
 
-## ধাপ ২ — PR #2 খোলা, merge হয়নি
-- Preview/export/বাংলা ASR risk spike-এর PR #2 খোলা আছে,
-  সর্বশেষ CI সফল। Tamim-এর অনুমতি ছাড়া merge করা হবে না,
-  আর ফোনে পরীক্ষা ছাড়া spike-এর ফল নিশ্চিত বলা যাবে না।
+## ধাপ ২ — চলছে, ফোন পরীক্ষা বাকি
+- Tamim ধাপ ২ শুরু করার অনুমতি দিয়েছেন (2026-12-28), শর্ত:
+  কোড master prompt-এর সঙ্গে মিলতে হবে।
+- Preview spike: Media3 ExoPlayer-এ একাধিক clip, text overlay,
+  আলাদা music player ও Transformer partial pre-render-এর কোড আছে।
+- Export spike: Transformer দিয়ে 720p/1080p export-এর কোড আছে।
+- বাংলা ASR spike: শুধু model তথ্য ও file বাছাই; inference
+  যুক্ত হয়নি, screen-এ "পরীক্ষা হয়নি" লেখা আছে।
+- অব্যবহৃত whisper-android dependency সরানো হয়েছে
+  (licence যাচাই হয়নি বলে)।
 
-## ফোনে পরীক্ষার checklist (ধাপ ১)
-১. Repo-র Actions ট্যাবে Android CI-র সফল run খোলো।
-২. Artifacts থেকে `app-debug-apk` নামাও, zip খোলো।
-৩. `app-debug.apk` install করো (Install unknown apps অনুমতি লাগতে পারে)।
-৪. অ্যাপ খুললে নাম ও version দেখানোর কথা।
-৫. Muse-কে জানাও: install হলো কি না, স্ক্রিনে কী দেখালে,
-   error এলে তার লেখা।
+পরীক্ষিত:
+- PR #2-এর CI সফল (cloud build)।
+
+অপরীক্ষিত:
+- Oppo A95-এ preview মসৃণ কি না, music sync, pre-render।
+- 720p/1080p export সফল হয় কি না, সময় ও RAM কত লাগে।
+- বাংলা ASR-এর কোন পদ্ধতি চলবে।
+
+## ফোনে পরীক্ষার checklist (ধাপ ২)
+১. PR #2-এর সর্বশেষ CI artifact থেকে APK install করো
+   (আগের অ্যাপের ওপর update না হলে আগে uninstall করো)।
+২. Preview tab: নিজের ২–৩টি ছোট video clip বেছে play করো;
+   আটকায় কি না, text overlay ও music শোনা যায় কি না দেখো।
+৩. Preview-তে partial pre-render চালিয়ে সফল/ব্যর্থ লেখা দেখো।
+৪. Export tab: একই clip 720p, তারপর 1080p export করো;
+   সফল হলে gallery/file-এ video খুলে দেখো।
+৫. ASR tab: শুধু screen খোলে কি না দেখো; এটা এখনো পরীক্ষা হয়নি।
+৬. Log share দিয়ে ফলাফল Muse-কে পাঠাও, সঙ্গে কোনটা আটকালো বলো।
+

@@ -12,10 +12,15 @@
 | Jetpack Compose BOM | 2025.12.00 | Apache 2.0 |
 | JUnit 4 | 4.13.2 | EPL 1.0 |
 
-## ধাপ ২ PR #2-তে প্রস্তাবিত (merge হয়নি, যাচাই বাকি)
-Media3/ExoPlayer/Transformer, sherpa-onnx, whisper.cpp ও বাংলা
-ASR model — merge-এর আগে প্রতিটির version, licence ও আকার যাচাই
-করে এই তালিকায় যোগ করতে হবে।
+## ধাপ ২ PR #2-তে ব্যবহৃত
+| জিনিস | Version | Licence |
+|---|---|---|
+| AndroidX Media3 (ExoPlayer, Transformer, Effect, Common, UI) | 1.11.2 | Apache 2.0 |
+
+বাংলা ASR এখনো যুক্ত হয়নি: sherpa-onnx, whisper.cpp ও ASR model
+যোগ করার আগে প্রতিটির version, licence ও আকার যাচাই করতে হবে।
+আগে থাকা অব্যবহৃত whisper-android dependency সরিয়ে দেওয়া হয়েছে,
+কারণ তার licence যাচাই হয়নি।
 
 ## পরে বিবেচনার জন্য (এখনো যোগ হয়নি, যাচাই বাকি)
 Koog, LiteRT, MediaPipe, Lottie, Silero VAD, TransNetV2, LiTr,
