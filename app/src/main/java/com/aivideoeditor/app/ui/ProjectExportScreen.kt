@@ -78,6 +78,28 @@ fun ProjectExportScreen() {
         }
     }
 
+    fun saveToGallery(file: File, heightPx: Int): Boolean {
+        return try {
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, "ai-video-editor-${heightPx}p-${System.currentTimeMillis()}.mp4")
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/AIVideoEditor")
+                }
+            }
+            val uri = context.contentResolver.insert(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                values,
+            ) ?: return false
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                file.inputStream().use { input -> input.copyTo(out) }
+            } ?: return false
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     fun runExport(heightPx: Int) {
         val current = project ?: return
         val plan = RenderPlanBuilder.build(current)
@@ -106,27 +128,6 @@ fun ProjectExportScreen() {
         )
     }
 
-    fun saveToGallery(file: File, heightPx: Int): Boolean {
-        return try {
-            val values = ContentValues().apply {
-                put(MediaStore.Video.Media.DISPLAY_NAME, "ai-video-editor-${heightPx}p-${System.currentTimeMillis()}.mp4")
-                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/AIVideoEditor")
-                }
-            }
-            val uri = context.contentResolver.insert(
-                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                values,
-            ) ?: return false
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                file.inputStream().use { input -> input.copyTo(out) }
-            } ?: return false
-            true
-        } catch (e: Exception) {
-            false
-        }
-    }
 
     Column(
         modifier = Modifier
