@@ -4,65 +4,77 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import com.aivideoeditor.app.spikes.BanglaAsrSpikeScreen
+import com.aivideoeditor.app.spikes.ExportSpikeScreen
+import com.aivideoeditor.app.spikes.PreviewSpikeScreen
+import com.aivideoeditor.app.spikes.SpikeLogStore
 
 class MainActivity : ComponentActivity() {
+    @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
             MaterialTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    Surface(
+                val context = LocalContext.current
+                var selectedTab by remember { mutableIntStateOf(0) }
+                val tabs = listOf("Preview", "Export", "Bangla ASR")
+
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    topBar = {
+                        TopAppBar(
+                            title = {
+                                Text("${stringResource(R.string.app_name)} v${BuildConfig.VERSION_NAME}")
+                            },
+                            actions = {
+                                TextButton(onClick = { SpikeLogStore.shareReport(context) }) {
+                                    Text("Log Share")
+                                }
+                            }
+                        )
+                    }
+                ) { innerPadding ->
+                    Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
-                        AppInfoScreen(
-                            appName = stringResource(R.string.app_name),
-                            versionName = BuildConfig.VERSION_NAME,
-                            versionCode = BuildConfig.VERSION_CODE
-                        )
+                        TabRow(selectedTabIndex = selectedTab) {
+                            tabs.forEachIndexed { index, title ->
+                                Tab(
+                                    selected = selectedTab == index,
+                                    onClick = { selectedTab = index },
+                                    text = { Text(title) }
+                                )
+                            }
+                        }
+                        when (selectedTab) {
+                            0 -> PreviewSpikeScreen()
+                            1 -> ExportSpikeScreen()
+                            2 -> BanglaAsrSpikeScreen()
+                        }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun AppInfoScreen(
-    appName: String,
-    versionName: String,
-    versionCode: Int
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = appName,
-            style = MaterialTheme.typography.headlineMedium
-        )
-        Text(
-            text = "v$versionName ($versionCode)",
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.padding(top = 8.dp)
-        )
     }
 }
