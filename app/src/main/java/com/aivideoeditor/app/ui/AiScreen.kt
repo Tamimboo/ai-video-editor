@@ -170,7 +170,50 @@ fun AiScreen() {
         }.toMap(),
     )
 
-    fun fetchModels() { }
+    /** Save current config+key, then GET /models (test + list). */
+    fun fetchModels() {
+        store.save(config(), apiKeyInput.ifBlank { null })
+        hasKey = store.hasKey()
+        apiKeyInput = ""
+        val key = store.apiKey()?.takeIf { it.isNotBlank() } ?: run {
+            testOk = false
+            testResult = "আগে API key দাও।"
+            return
+        }
+        busy = true
+        testResult = null
+        status = "Model তালিকা আনা হচ্ছে…"
+        val cfg = config()
+        executor.execute {
+            val result = AiClient(cfg, key).listProviderModels()
+            mainHandler.post {
+                busy = false
+                result.fold(
+                    onSuccess = { list ->
+                        providerModels = list
+                        testOk = true
+                        val freeCount = list.count { it.isFree }
+                        testResult = "✓ Connection সফল — ${list.size}টি model" +
+                            if (freeCount > 0) " ($freeCountটি Free)" else ""
+                        status = "Model বেছে নাও, tap করলেই save হবে।"
+                    },
+                    onFailure = {
+                        testOk = false
+                        testResult = "✕ Connection ব্যর্থ: ${it.message}"
+                    },
+                )
+            }
+        }
+    }
+
+    // OpenRouter: auto-show the model list when a key is saved.
+    LaunchedEffect(providerId) {
+        if (providerId == "openrouter" && store.hasKey() &&
+            providerModels.isEmpty() && !busy
+        ) {
+            fetchModels()
+        }
+    }
 
     fun loadSilence(current: Project): Pair<List<SilenceRange>, List<Long>> {
         val file = File(context.filesDir, "footage-index-${current.id}.json")
