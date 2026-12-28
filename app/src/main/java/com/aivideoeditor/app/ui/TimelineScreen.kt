@@ -52,7 +52,14 @@ import com.aivideoeditor.timeline.DeleteClip
 import com.aivideoeditor.timeline.CommandResult
 import com.aivideoeditor.timeline.CreatedBy
 import com.aivideoeditor.timeline.DefaultTimelineEngine
+import com.aivideoeditor.timeline.BuiltInStylePacks
+import com.aivideoeditor.timeline.MgParams
+import com.aivideoeditor.timeline.MgSceneJson
+import com.aivideoeditor.timeline.MgTemplates
 import com.aivideoeditor.timeline.MoveClip
+import com.aivideoeditor.timeline.SetMgScene
+import com.aivideoeditor.timeline.SetStylePack
+import com.aivideoeditor.timeline.StylePackSupport
 import com.aivideoeditor.timeline.Project
 import com.aivideoeditor.timeline.SetAudio
 import com.aivideoeditor.timeline.SetSpeed
@@ -99,6 +106,13 @@ fun TimelineScreen() {
     var showTextDialog by remember { mutableStateOf(false) }
     var textInput by remember { mutableStateOf("") }
     var recording by remember { mutableStateOf(false) }
+    // Step 13 Graphics panel state.
+    var mgTemplateId by remember { mutableStateOf(MgTemplates.TITLE) }
+    var mgText by remember { mutableStateOf("") }
+    var mgSubtext by remember { mutableStateOf("") }
+    var mgColorArgb by remember { mutableStateOf(0xFFFFFFFFL) }
+    var mgPosition by remember { mutableStateOf("center") }
+    var mgDurationMs by remember { mutableLongStateOf(3_000L) }
     val voiceRecorder = remember { VoiceRecorderHolder() }
 
     fun applyCommand(command: TimelineCommand, successMessage: String) {
@@ -166,6 +180,101 @@ fun TimelineScreen() {
             ),
             "$label যোগ হয়েছে ${start / 1000.0} সেকেন্ডে (৩ সেকেন্ড)। Preview-তে দেখা যাবে।",
         )
+    }
+
+    /** Step 13: add an MG1 graphics clip at the playhead. */
+    fun addGraphics() {
+        val current = project ?: return
+        val overlay = current.tracks.firstOrNull { it.type == TrackType.OVERLAY }
+        if (overlay == null) {
+            status = "Overlay track নেই।"
+            return
+        }
+        val text = mgText.trim()
+        if (text.isEmpty()) {
+            status = "Graphics-এর লেখা আগে লেখো।"
+            return
+        }
+        var start = playheadMs
+        var moved = true
+        while (moved) {
+            moved = false
+            for (clip in overlay.clips) {
+                if (start < clip.endMs && start + mgDurationMs > clip.startMs) {
+                    start = clip.endMs
+                    moved = true
+                }
+            }
+        }
+        val params = MgParams(
+            templateId = mgTemplateId, text = text, subtext = mgSubtext.trim(),
+            colorArgb = mgColorArgb, position = mgPosition, durationMs = mgDurationMs,
+        )
+        val clipId = UUID.randomUUID().toString()
+        val scene = MgTemplates.buildScene("scene-$clipId", params)
+        applyCommand(
+            AddClip(
+                trackId = overlay.id,
+                clip = Clip(
+                    id = clipId, sourceId = "mg", sourceInMs = 0L,
+                    sourceOutMs = mgDurationMs, startMs = start,
+                    createdBy = CreatedBy.USER, text = text,
+                    motionGraphicsSceneId = scene.id,
+                    mgSceneJson = MgSceneJson.encode(scene, params),
+                ),
+                actor = CreatedBy.USER, reason = "manual graphics",
+            ),
+            "Graphics যোগ হয়েছে ${start / 1000.0} সেকেন্ডে। Preview-তে animation দেখা যাবে।",
+        )
+        selectedClipId = clipId
+    }
+
+    /** Step 13: write panel params back into the selected MG clip. */
+    fun updateSelectedGraphics() {
+        val clip = project?.let { p -> selectedClipId?.let { p.clipById(it) } }
+        if (clip == null || clip.mgSceneJson == null) {
+            status = "আগে timeline থেকে একটা Graphics clip বেছে নাও।"
+            return
+        }
+        val text = mgText.trim()
+        if (text.isEmpty()) {
+            status = "Graphics-এর লেখা ফাঁকা হতে পারবে না।"
+            return
+        }
+        val params = MgParams(
+            templateId = mgTemplateId, text = text, subtext = mgSubtext.trim(),
+            colorArgb = mgColorArgb, position = mgPosition,
+            durationMs = clip.durationMs,
+        )
+        val scene = MgTemplates.buildScene(
+            clip.motionGraphicsSceneId ?: "scene-${clip.id}", params,
+        )
+        applyCommand(
+            SetMgScene(
+                clipId = clip.id,
+                mgSceneJson = MgSceneJson.encode(scene, params),
+                text = text, actor = CreatedBy.USER, reason = "edit graphics",
+            ),
+            "Graphics বদলানো হয়েছে। Preview-তে দেখো।",
+        )
+    }
+
+    /** Step 13: load selected MG clip params into the panel. */
+    fun loadSelectedGraphics() {
+        val clip = project?.let { p -> selectedClipId?.let { p.clipById(it) } }
+        val decoded = MgSceneJson.decode(clip?.mgSceneJson)
+        if (decoded == null) {
+            status = "বাছাই করা clip-টা Graphics নয়।"
+            return
+        }
+        val params = decoded.second
+        mgTemplateId = params.templateId
+        mgText = params.text
+        mgSubtext = params.subtext
+        mgColorArgb = params.colorArgb
+        mgPosition = params.position
+        mgDurationMs = params.durationMs
+        status = "Graphics-এর তথ্য panel-এ আনা হয়েছে। বদলে \"বদলাও\" চাপো।"
     }
 
     fun onAudioAdded(
@@ -302,7 +411,7 @@ fun TimelineScreen() {
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Timeline (ধাপ ৮: manual tools)", style = MaterialTheme.typography.titleMedium)
+        Text("Timeline (manual tools + Graphics)", style = MaterialTheme.typography.titleMedium)
         Text(status, style = MaterialTheme.typography.bodyMedium)
         Text(
             "Playhead: ${playheadMs / 1000.0} সেকেন্ড",
@@ -735,10 +844,147 @@ fun TimelineScreen() {
             }
         }
         Text(
-            "Text/sticker Preview-তে দেখা যাবে; export-এ text এখনো আসে না (পরে আসবে)।",
+            "Text/sticker Preview ও export দুটোতেই দেখা যাবে (export-এ স্থির)।",
             style = MaterialTheme.typography.bodySmall,
         )
-        Text("Music ও voice-over (ধাপ ৯, playhead-এর জায়গায়):", style = MaterialTheme.typography.bodyMedium)
+        // ---- Step 13: Style Packs ----
+        Text("Style Pack (ভিডিওর ধরন):", style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (pack in BuiltInStylePacks.all) {
+                val enabled = StylePackSupport.isEnabledInStep13(pack)
+                val label = when (pack.type.name) {
+                    "YOUTUBE" -> "YouTube 16:9"
+                    "SHORTS" -> "Shorts 9:16"
+                    "DOCUMENTARY" -> "Documentary (ধাপ ১৪)"
+                    "CINEMATIC" -> "Cinematic (ধাপ ১৪)"
+                    else -> "Advertisement (ধাপ ১৪)"
+                }
+                if (currentProject?.stylePackId == pack.id) {
+                    Button(onClick = {}, enabled = enabled) { Text("✓ $label") }
+                } else {
+                    OutlinedButton(
+                        enabled = enabled && currentProject != null,
+                        onClick = {
+                            applyCommand(
+                                SetStylePack(pack.id, CreatedBy.USER, "choose style pack"),
+                                "$label বেছে নেওয়া হয়েছে। ${StylePackSupport.hintBn(pack)}",
+                            )
+                        },
+                    ) { Text(label) }
+                }
+            }
+        }
+        val chosenPack = StylePackSupport.byId(currentProject?.stylePackId)
+        Text(
+            if (chosenPack != null) {
+                StylePackSupport.hintBn(chosenPack) +
+                    " Subtitle-এর মাপ এই pack অনুযায়ী হবে।"
+            } else {
+                "YouTube বা Shorts বেছে নাও—Preview ও Export-এর আকার সেই অনুযায়ী হবে।"
+            },
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (chosenPack?.type?.name == "YOUTUBE") {
+            OutlinedButton(onClick = {
+                mgTemplateId = MgTemplates.TITLE
+                mgPosition = "center"
+                status = "Chapter title-এর জন্য নিচের Graphics panel-এ অধ্যায়ের নাম লিখে যোগ করো।"
+            }) { Text("Chapter title যোগ করো") }
+        }
+        if (chosenPack?.type?.name == "SHORTS") {
+            Text(
+                "মনে রাখো: প্রথম ২ সেকেন্ডেই hook, নইলে দর্শক সরে যাবে।",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        // ---- Step 13: Graphics panel (bottom property-panel style) ----
+        Text(
+            "Graphics (Title / Lower Third / Subtitle style, playhead-এর জায়গায়):",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        for (template in MgTemplates.all) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (mgTemplateId == template.id) {
+                    Button(onClick = {}) { Text("✓ ${template.nameBn}") }
+                } else {
+                    OutlinedButton(onClick = {
+                        mgTemplateId = template.id
+                        mgPosition = template.defaultPosition
+                        mgDurationMs = template.defaultDurationMs
+                    }) { Text(template.nameBn) }
+                }
+                Text(template.descriptionBn, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        OutlinedTextField(
+            value = mgText, onValueChange = { mgText = it },
+            label = { Text("মূল লেখা (title / নাম / subtitle)") },
+            modifier = Modifier.fillMaxWidth(), singleLine = false,
+        )
+        OutlinedTextField(
+            value = mgSubtext, onValueChange = { mgSubtext = it },
+            label = { Text("ছোট লেখা (পরিচিতি, ঐচ্ছিক)") },
+            modifier = Modifier.fillMaxWidth(), singleLine = true,
+        )
+        Text("রং বেছে নাও:", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val colors = listOf(
+                "সাদা" to 0xFFFFFFFFL, "হলুদ" to 0xFFFFD54FL,
+                "লাল" to 0xFFFF5252L, "সবুজ" to 0xFF69F0AEL,
+                "নীল" to 0xFF40C4FFL, "কালো" to 0xFF000000L,
+            )
+            for ((label, argb) in colors) {
+                if (mgColorArgb == argb) {
+                    Button(onClick = {}) { Text("✓ $label") }
+                } else {
+                    OutlinedButton(onClick = { mgColorArgb = argb }) { Text(label) }
+                }
+            }
+        }
+        Text("জায়গা বেছে নাও:", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val positions = listOf(
+                "top" to "উপরে", "center" to "মাঝে",
+                "lower" to "নিচের দিকে", "bottom" to "একদম নিচে",
+            )
+            for ((value, label) in positions) {
+                if (mgPosition == value) {
+                    Button(onClick = {}) { Text("✓ $label") }
+                } else {
+                    OutlinedButton(onClick = { mgPosition = value }) { Text(label) }
+                }
+            }
+        }
+        Text("কতক্ষণ থাকবে:", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (seconds in listOf(2L, 3L, 4L, 5L)) {
+                if (mgDurationMs == seconds * 1000L) {
+                    Button(onClick = {}) { Text("✓ ${seconds}s") }
+                } else {
+                    OutlinedButton(onClick = { mgDurationMs = seconds * 1000L }) {
+                        Text("${seconds}s")
+                    }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { addGraphics() }) { Text("Graphics যোগ করো") }
+            OutlinedButton(onClick = { loadSelectedGraphics() }) {
+                Text("বাছাই করা Graphics আনো")
+            }
+            OutlinedButton(onClick = { updateSelectedGraphics() }) { Text("বদলাও") }
+        }
+        Text(
+            "Preview-তে fade/slide animation দেখা যাবে; export-এ স্থির ছবি " +
+                "হিসেবে বসবে (animation export ধাপ ১৫)।",
+            style = MaterialTheme.typography.bodySmall,
+        )
+
+        Text("Music ও voice-over (playhead-এর জায়গায়):", style = MaterialTheme.typography.bodyMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { musicLauncher.launch(arrayOf("audio/*")) }) {
                 Text("Music যোগ করো")

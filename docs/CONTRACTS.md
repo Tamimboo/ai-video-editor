@@ -106,3 +106,15 @@ delete_clip, set_speed, add_transition, add_music, add_captions,
 apply_look, set_transform, set_audio, set_caption_text।
 প্রতিটি tool একই TimelineCommand-এ বদলায়; engine-এর atomic
 validation-ই শেষ কথা। বিস্তারিত `docs/AI_AGENT.md`।
+
+## ধাপ ১৩-এর additive সংযোজন
+- `Project.stylePackId`, `Clip.mgSceneJson`,
+  `RenderSegment.mgSceneJson`, `RenderPlan.stylePackId`
+  (সব nullable, পুরনো JSON পড়তে সমস্যা নেই)।
+- Command: `SetMgScene` (MG scene যাচাই করে বসায়),
+  `SetStylePack` (pack অনুযায়ী project-এর আকার বদলায়)।
+  Event: `MG_CHANGED`, `STYLE_PACK_CHANGED`।
+- MG1 scene JSON-এ params-ও থাকে, যাতে panel-এ আবার খুলে
+  বদলানো যায় (`Mg1.kt`: templates, evaluator, JSON)।
+- AI tool যোগ: `add_mg_title`, `add_lower_third`।
+- Export-এ MG স্থির bitmap; animated MG export ধাপ ১৫।

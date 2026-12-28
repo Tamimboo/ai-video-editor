@@ -170,6 +170,26 @@ class DefaultTimelineEngine(
                 }
             }
 
+            is SetMgScene -> {
+                requireClip(project, command.clipId, command.actor, errors)
+                if (command.mgSceneJson != null && MgSceneJson.decode(command.mgSceneJson) == null) {
+                    errors += err(
+                        ValidationErrorCode.INVALID_TIME_RANGE,
+                        "MG scene JSON ঠিক নেই",
+                        command.clipId,
+                    )
+                }
+            }
+
+            is SetStylePack -> {
+                if (StylePackSupport.byId(command.stylePackId) == null) {
+                    errors += err(
+                        ValidationErrorCode.INVALID_TIME_RANGE,
+                        "অজানা style pack: ${command.stylePackId}",
+                    )
+                }
+            }
+
             is SetLocked -> {
                 // Only the user locks/unlocks; AI cannot unlock its way in.
                 val clip = project.clipById(command.clipId)
@@ -321,6 +341,30 @@ class DefaultTimelineEngine(
                 val changed = clip.copy(text = command.text)
                 replaceClip(project, clip.id, changed) to
                     listOf(event(TimelineEventType.CAPTION_EDITED, clip, changed, command, roundId))
+            }
+
+            is SetMgScene -> {
+                val clip = project.clipById(command.clipId)!!
+                val changed = clip.copy(
+                    mgSceneJson = command.mgSceneJson,
+                    text = command.text ?: clip.text,
+                    motionGraphicsSceneId = MgSceneJson.decode(command.mgSceneJson)?.first?.id,
+                )
+                replaceClip(project, clip.id, changed) to
+                    listOf(event(TimelineEventType.MG_CHANGED, clip, changed, command, roundId))
+            }
+
+            is SetStylePack -> {
+                val pack = StylePackSupport.byId(command.stylePackId)!!
+                val (width, height) = StylePackSupport.projectSize(pack)
+                val next = project.copy(
+                    stylePackId = pack.id,
+                    widthPx = width,
+                    heightPx = height,
+                )
+                next to listOf(
+                    event(TimelineEventType.STYLE_PACK_CHANGED, null, null, command, roundId),
+                )
             }
 
             is SetLocked -> {

@@ -24,6 +24,7 @@ class AgentCoreTest {
                 Track("v1", TrackType.VIDEO, clips = listOf(clip)),
                 Track("s1", TrackType.SUBTITLE),
                 Track("mu1", TrackType.MUSIC),
+                Track("o1", TrackType.OVERLAY),
             ),
         )
     }
@@ -119,10 +120,48 @@ class AgentCoreTest {
     }
 
     @Test
+    fun mgToolsParseAndApply() {
+        val plan = PlanParser.parse(
+            """{"actions":[
+              {"tool":"add_mg_title","args":{"trackId":"o1","text":"আমার ভিডিও","startMs":0,"durationMs":3000},"confidence":0.9},
+              {"tool":"add_lower_third","args":{"trackId":"o1","text":"তামিম","subtext":"Editor","startMs":4000},"confidence":0.9}
+            ]}""",
+        )
+        assertTrue(plan.parseErrors.isEmpty())
+        assertEquals(2, plan.commands.size)
+        val engine = DefaultTimelineEngine()
+        val result = engine.applyRound(project(), plan.commands, "round-mg")
+        assertTrue(result is CommandResult.Applied)
+        val overlay = (result as CommandResult.Applied).project.tracks
+            .first { it.type == TrackType.OVERLAY }
+        assertEquals(2, overlay.clips.size)
+        assertTrue(overlay.clips.all { it.mgSceneJson != null })
+
+        val bad = PlanParser.parse(
+            """{"actions":[{"tool":"add_mg_title","args":{"trackId":"o1","text":""},"confidence":0.9}]}""",
+        )
+        assertTrue(bad.commands.isEmpty())
+        assertTrue(bad.parseErrors.isNotEmpty())
+    }
+
+    @Test
+    fun fakePlannerTitleAndLowerThird() {
+        val title = FakePlanner.plan("title দাও: আমার নতুন ভিডিও", project())
+        assertEquals(1, title.commands.size)
+        val lower = FakePlanner.plan("lower third: তামিম", project())
+        assertEquals(1, lower.commands.size)
+        val engine = DefaultTimelineEngine()
+        assertTrue(
+            engine.applyRound(project(), title.commands, "r-title") is CommandResult.Applied,
+        )
+    }
+
+    @Test
     fun promptContainsIdsToolsAndHardRules() {
         val prompt = AgentPrompt.build("ছোট করো", project(), BuiltInStylePacks.documentary)
         assertTrue(prompt.contains("c1"))
         assertTrue(prompt.contains("cut_range"))
+        assertTrue(prompt.contains("add_mg_title"))
         assertTrue(prompt.contains("meaning"))
         assertTrue(CreatedBy.AI.name == "AI")
     }

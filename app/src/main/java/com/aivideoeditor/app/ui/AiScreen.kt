@@ -47,6 +47,7 @@ import com.aivideoeditor.app.data.ProjectJson
 import com.aivideoeditor.app.data.ProjectRepository
 import com.aivideoeditor.timeline.AiProviderConfig
 import com.aivideoeditor.timeline.BuiltInStylePacks
+import com.aivideoeditor.timeline.StylePackSupport
 import com.aivideoeditor.timeline.AiVisibilityMode
 import com.aivideoeditor.timeline.CommandResult
 import com.aivideoeditor.timeline.DefaultTimelineEngine
@@ -159,6 +160,8 @@ fun AiScreen() {
     LaunchedEffect(Unit) {
         repository.loadLatest { loaded, _ ->
             project = loaded
+            // Step 13: AI uses the project's chosen Style Pack.
+            StylePackSupport.byId(loaded?.stylePackId)?.let { stylePack = it }
             if (loaded != null) {
                 chat = activityStore.loadChat(loaded.id)
                 activity = activityStore.loadActivity(loaded.id)
@@ -611,8 +614,14 @@ fun AiScreen() {
             for (pack in BuiltInStylePacks.all) {
                 FilterChip(
                     selected = stylePack.id == pack.id,
+                    enabled = StylePackSupport.isEnabledInStep13(pack),
                     onClick = { stylePack = pack },
-                    label = { Text(pack.type.name) },
+                    label = {
+                        Text(
+                            pack.type.name +
+                                if (StylePackSupport.isEnabledInStep13(pack)) "" else " (ধাপ ১৪)",
+                        )
+                    },
                 )
             }
         }
@@ -623,7 +632,7 @@ fun AiScreen() {
         }
         OutlinedTextField(
             value = instruction, onValueChange = { instruction = it },
-            label = { Text("Chat-এ নির্দেশ লেখো (যেমন: নীরব অংশ কাটো)") },
+            label = { Text("Chat-এ নির্দেশ লেখো (যেমন: title দাও: আমার ভিডিও)") },
             modifier = Modifier.fillMaxWidth(),
         )
         Button(

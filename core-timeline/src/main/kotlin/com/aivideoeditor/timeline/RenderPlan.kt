@@ -13,6 +13,8 @@ data class RenderPlan(
     val frameRate: Double,
     val durationMs: Long,
     val layers: List<RenderLayer>,
+    /** Step 13 additive. */
+    val stylePackId: String? = null,
 )
 
 data class RenderLayer(
@@ -41,6 +43,8 @@ data class RenderSegment(
     val text: String? = null,
     val captionWords: List<CaptionWord> = emptyList(),
     val motionGraphicsSceneId: String? = null,
+    /** Step 13 additive: MG1 scene JSON for preview/export overlay. */
+    val mgSceneJson: String? = null,
 )
 
 data class EngineCapabilities(

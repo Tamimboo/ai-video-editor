@@ -10,6 +10,9 @@ import com.aivideoeditor.timeline.ColorSettings
 import com.aivideoeditor.timeline.CreatedBy
 import com.aivideoeditor.timeline.CutRange
 import com.aivideoeditor.timeline.DeleteClip
+import com.aivideoeditor.timeline.MgParams
+import com.aivideoeditor.timeline.MgSceneJson
+import com.aivideoeditor.timeline.MgTemplates
 import com.aivideoeditor.timeline.MoveClip
 import com.aivideoeditor.timeline.Project
 import com.aivideoeditor.timeline.SetAudio
@@ -88,6 +91,8 @@ Tools (use ONLY these; times are milliseconds on the timeline):
 - set_transform {clipId, scale, rotationDegrees, opacity, cropLeftFraction, cropTopFraction, cropRightFraction, cropBottomFraction}
 - set_audio {clipId, volume (0..1.5), fadeInMs, fadeOutMs, duckUnderVoice}
 - set_caption_text {clipId, text}
+- add_mg_title {trackId, text, subtext, startMs, durationMs} motion-graphics title on overlay track
+- add_lower_third {trackId, text (name), subtext (role), startMs, durationMs}
 Never touch locked clips. Never invent clip ids, track ids, prices or claims.
 """
 
@@ -289,6 +294,35 @@ object PlanParser {
                 actor, reason, confidence,
             )
             "set_caption_text" -> SetCaptionText(str(args, "clipId"), str(args, "text"), actor, reason, confidence)
+            "add_mg_title", "add_lower_third" -> {
+                val isLower = tool == "add_lower_third"
+                val duration = (args["durationMs"] as? Number)?.toLong()
+                    ?: if (isLower) 4_000L else 3_000L
+                require(duration in 500L..30_000L) { "durationMs 500..30000 হতে হবে" }
+                val text = str(args, "text")
+                require(text.isNotBlank()) { "text ফাঁকা হতে পারবে না" }
+                val params = MgParams(
+                    templateId = if (isLower) MgTemplates.LOWER_THIRD else MgTemplates.TITLE,
+                    text = text,
+                    subtext = args["subtext"] as? String ?: "",
+                    position = if (isLower) "lower" else "center",
+                    durationMs = duration,
+                )
+                val clipId = idGen()
+                val scene = MgTemplates.buildScene("scene-$clipId", params)
+                AddClip(
+                    str(args, "trackId"),
+                    Clip(
+                        id = clipId, sourceId = "mg",
+                        sourceInMs = 0L, sourceOutMs = duration,
+                        startMs = (args["startMs"] as? Number)?.toLong() ?: 0L,
+                        createdBy = actor, text = text,
+                        motionGraphicsSceneId = scene.id,
+                        mgSceneJson = MgSceneJson.encode(scene, params),
+                    ),
+                    actor, reason, confidence,
+                )
+            }
             else -> throw IllegalArgumentException("অজানা tool: $tool")
         }
     }
@@ -376,6 +410,62 @@ object FakePlanner {
                 if (firstVideo == null) questions += "Video clip নেই।"
                 else add("set_speed", "Speed ${speed}x", SetSpeed(firstVideo.id, speed, CreatedBy.AI, "speed", 0.9))
             }
+            "lower third" in text || "নাম দাও" in text || "পরিচিতি" in text -> {
+                val overlay = project.tracks.firstOrNull { it.type == TrackType.OVERLAY }
+                val name = instruction.substringAfter(":", "").trim()
+                    .ifEmpty { "নাম" }
+                if (overlay == null) questions += "Overlay track নেই।"
+                else {
+                    val params = MgParams(
+                        templateId = MgTemplates.LOWER_THIRD, text = name,
+                        position = "lower", durationMs = 4_000L,
+                    )
+                    val clipId = idGen()
+                    val scene = MgTemplates.buildScene("scene-$clipId", params)
+                    add(
+                        "add_lower_third", "Lower third: $name",
+                        AddClip(
+                            overlay.id,
+                            Clip(
+                                id = clipId, sourceId = "mg", sourceInMs = 0L,
+                                sourceOutMs = 4_000L, startMs = 0L,
+                                createdBy = CreatedBy.AI, text = name,
+                                motionGraphicsSceneId = scene.id,
+                                mgSceneJson = MgSceneJson.encode(scene, params),
+                            ),
+                            CreatedBy.AI, "lower third", 0.9,
+                        ),
+                    )
+                }
+            }
+            "title" in text || "শিরোনাম" in text -> {
+                val overlay = project.tracks.firstOrNull { it.type == TrackType.OVERLAY }
+                val title = instruction.substringAfter(":", "").trim()
+                    .ifEmpty { project.name }
+                if (overlay == null) questions += "Overlay track নেই।"
+                else {
+                    val params = MgParams(
+                        templateId = MgTemplates.TITLE, text = title,
+                        position = "center", durationMs = 3_000L,
+                    )
+                    val clipId = idGen()
+                    val scene = MgTemplates.buildScene("scene-$clipId", params)
+                    add(
+                        "add_mg_title", "Title: $title",
+                        AddClip(
+                            overlay.id,
+                            Clip(
+                                id = clipId, sourceId = "mg", sourceInMs = 0L,
+                                sourceOutMs = 3_000L, startMs = 0L,
+                                createdBy = CreatedBy.AI, text = title,
+                                motionGraphicsSceneId = scene.id,
+                                mgSceneJson = MgSceneJson.encode(scene, params),
+                            ),
+                            CreatedBy.AI, "title", 0.9,
+                        ),
+                    )
+                }
+            }
             "mono" in text || "সাদা-কালো" in text || "black" in text -> add(
                 "apply_look", "Mono look",
                 ApplyLook(null, ColorSettings(lookId = "mono", saturation = -1.0), CreatedBy.AI, "mono", 0.9),
@@ -416,7 +506,7 @@ object FakePlanner {
                 )
             }
             else -> questions += "Offline test mode এই নির্দেশ বোঝে না। API key দিয়ে আসল মডেল ব্যবহার করো, " +
-                "অথবা লেখো: নীরব অংশ কাটো / speed 1.5 / mono / warm / fade / volume 80% / ঘোরাও।"
+                "অথবা লেখো: নীরব অংশ কাটো / speed 1.5 / mono / warm / fade / volume 80% / ঘোরাও / title দাও: আমার ভিডিও / lower third: নাম।"
         }
         return AgentPlan("Rough", "Offline test plan", actions, questions)
     }

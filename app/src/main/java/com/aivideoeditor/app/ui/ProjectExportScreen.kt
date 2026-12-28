@@ -31,6 +31,7 @@ import com.aivideoeditor.app.engine.TransformerExportEngine
 import com.aivideoeditor.timeline.ExportSettings
 import com.aivideoeditor.timeline.Project
 import com.aivideoeditor.timeline.RenderPlanBuilder
+import com.aivideoeditor.timeline.StylePackSupport
 import java.io.File
 
 /**
@@ -100,25 +101,31 @@ fun ProjectExportScreen() {
         }
     }
 
-    fun runExport(heightPx: Int) {
+    fun runExport(shortSidePx: Int) {
         val current = project ?: return
         val plan = RenderPlanBuilder.build(current)
-        val outFile = File(context.cacheDir, "project_export_${heightPx}p.mp4")
+        val pack = StylePackSupport.byId(current.stylePackId)
+        val (widthPx, heightPx) = if (pack != null) {
+            StylePackSupport.exportSize(pack, shortSidePx)
+        } else {
+            (shortSidePx * 16 / 9) to shortSidePx
+        }
+        val outFile = File(context.cacheDir, "project_export_${widthPx}x${heightPx}.mp4")
         exporting = true
         progress = 0f
-        status = "${heightPx}p export চলছে…"
+        status = "${widthPx}×${heightPx} export চলছে…"
         engine.start(
             plan = plan,
-            settings = ExportSettings(heightPx = heightPx, widthPx = heightPx * 16 / 9),
+            settings = ExportSettings(heightPx = heightPx, widthPx = widthPx),
             outputFile = outFile,
             onCompleted = { file ->
                 val saved = saveToGallery(file, heightPx)
                 exporting = false
                 progress = 1f
                 status = if (saved) {
-                    "${heightPx}p export সফল। Gallery-র Movies/AIVideoEditor ফোল্ডারে পাবে।"
+                    "${widthPx}×${heightPx} export সফল। Gallery-র Movies/AIVideoEditor ফোল্ডারে পাবে।"
                 } else {
-                    "${heightPx}p export সফল, কিন্তু gallery-তে copy হয়নি। ফাইল: ${file.length() / 1024} KB"
+                    "${widthPx}×${heightPx} export সফল, কিন্তু gallery-তে copy হয়নি। ফাইল: ${file.length() / 1024} KB"
                 }
             },
             onError = { message ->
@@ -135,7 +142,7 @@ fun ProjectExportScreen() {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Export (ধাপ ৬: project timeline)", style = MaterialTheme.typography.titleMedium)
+        Text("Export (project timeline)", style = MaterialTheme.typography.titleMedium)
         Text(status, style = MaterialTheme.typography.bodyMedium)
 
         if (exporting) {
@@ -147,14 +154,18 @@ fun ProjectExportScreen() {
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                enabled = !exporting && project != null,
-                onClick = { runExport(720) },
-            ) { Text("720p export") }
-            Button(
-                enabled = !exporting && project != null,
-                onClick = { runExport(1080) },
-            ) { Text("1080p export") }
+            val pack = StylePackSupport.byId(project?.stylePackId)
+            for (shortSide in listOf(720, 1080)) {
+                val (w, h) = if (pack != null) {
+                    StylePackSupport.exportSize(pack, shortSide)
+                } else {
+                    (shortSide * 16 / 9) to shortSide
+                }
+                Button(
+                    enabled = !exporting && project != null,
+                    onClick = { runExport(shortSide) },
+                ) { Text("${w}×${h} export") }
+            }
             if (exporting) {
                 OutlinedButton(onClick = {
                     engine.cancel()
@@ -165,7 +176,9 @@ fun ProjectExportScreen() {
         }
 
         Text(
-            "Preview-তে যা দেখছো, export-এও তাই বের হওয়ার কথা, কারণ দুটোই একই timeline ব্যবহার করে।",
+            "Style Pack অনুযায়ী আকার বদলায় (YouTube 16:9, Shorts 9:16)। " +
+                "Graphics/title export-এ স্থির ছবি হিসেবে বসে; animation export ধাপ ১৫-তে। " +
+                "ছবি মাঝখান থেকে crop হয়ে frame ভরবে।",
             style = MaterialTheme.typography.bodySmall,
         )
     }

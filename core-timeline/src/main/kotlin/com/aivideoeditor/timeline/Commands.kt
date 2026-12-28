@@ -136,6 +136,24 @@ data class SetCaptionText(
     override val confidence: Double? = null,
 ) : TimelineCommand
 
+/** Added in step 13 (additive): set/replace an MG1 scene on a clip. */
+data class SetMgScene(
+    val clipId: String,
+    val mgSceneJson: String?,
+    val text: String?,
+    override val actor: CreatedBy,
+    override val reason: String? = null,
+    override val confidence: Double? = null,
+) : TimelineCommand
+
+/** Added in step 13 (additive): choose the project Style Pack. */
+data class SetStylePack(
+    val stylePackId: String,
+    override val actor: CreatedBy,
+    override val reason: String? = null,
+    override val confidence: Double? = null,
+) : TimelineCommand
+
 data class SetLocked(
     val clipId: String,
     val locked: Boolean,

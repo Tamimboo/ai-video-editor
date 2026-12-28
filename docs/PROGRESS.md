@@ -300,3 +300,43 @@
 অপরীক্ষিত:
 - ফোনে chat/plan card, Pause/Stop, তুলনা preview, history
   ফিরে আসা—Tamim-এর ফোনে পরীক্ষা বাকি।
+
+## ধাপ ১৩ — MG1 Graphics, YouTube/Shorts Style Pack, Beta
+- MG1 template (নিজের কোড): Title, Lower Third (accent bar +
+  নাম + পরিচিতি), Word Highlight Subtitle, Fade Text, Slide
+  Text। Scene JSON overlay clip-এ থাকে (`Clip.mgSceneJson`,
+  additive), keyframe/easing দিয়ে fade/slide; pure-Kotlin
+  evaluator + unit test। বাংলা লেখা Compose/Android text
+  layout-এ, word-highlight পুরো শব্দ ধরে (যুক্তাক্ষর ভাঙে না)।
+- Timeline-এ Graphics panel (নিচে property-panel ধরনের,
+  AbsentMotion থেকে আইডিয়া শুধু): template তালিকা, লেখা/ছোট
+  লেখা, রং, জায়গা, সময়; playhead-এ যোগ, বাছাই করা Graphics
+  clip panel-এ এনে বদলানো যায় (`SetMgScene` command +
+  `MG_CHANGED` event, additive)।
+- Style Pack: YouTube 16:9 ও Shorts 9:16 চালু; Documentary/
+  Cinematic/Advertisement ধাপ ১৪ বলে disabled দেখায়।
+  `SetStylePack` command + `STYLE_PACK_CHANGED` event
+  (additive), project-এ `stylePackId` সংরক্ষিত। Preview frame
+  pack অনুযায়ী, Export আকার YouTube 1280×720/1920×1080,
+  Shorts 720×1280/1080×1920 (মাঝখান থেকে crop করে frame
+  ভরে)। YouTube-এ chapter title-এর বোতাম, Shorts-এ প্রথম
+  ২ সেকেন্ড hook-এর মনে করানো। AI tab project-এর pack-ই
+  ব্যবহার করে।
+- Export: Graphics/text/sticker/subtitle স্থির bitmap হিসেবে
+  বসে (Media3 OverlayEffect + BitmapOverlay, API যাচাই করা);
+  video item overlay-র সীমানায় ভাগ হয় যাতে ৩ সেকেন্ডের title
+  পুরো clip জুড়ে না থাকে। Animation export ধাপ ১৫।
+- AI tool: `add_mg_title`, `add_lower_third`; offline planner-এ
+  "title দাও: …" ও "lower third: …"। ভুল/ফাঁকা লেখা বাতিল।
+- `docs/BETA.md`: YouTube ও Shorts flow শুরু থেকে export
+  পর্যন্ত checklist ও জানা সীমাবদ্ধতা। নতুন library নেই।
+
+পরীক্ষিত:
+- Cloud CI-তে test ও APK build (PR-এর CI ফল দেখো)।
+  Mg1Test (easing, fade/slide, word highlight, JSON round-trip,
+  pack আকার, command validation) ও agent MG tool test।
+
+অপরীক্ষিত:
+- ফোনে Graphics animation, pack বদলে Preview/Export আকার,
+  export-এ title বসা ও crop-এর মান—Tamim-এর Oppo A95-এ
+  পরীক্ষা বাকি। MVP মানদণ্ড এখনো মাপা হয়নি।
