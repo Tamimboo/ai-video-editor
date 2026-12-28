@@ -19,6 +19,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 import java.util.concurrent.Executors
+import android.os.Handler
+import android.os.Looper
 
 /**
  * Step 5: import, metadata, thumbnail, Room storage and autosave.
@@ -38,22 +40,36 @@ class ProjectRepository(context: Context) {
     private val dao = db.projectDao()
     private val engine = DefaultTimelineEngine()
     private val io = Executors.newSingleThreadExecutor()
+    // Redesign crash fix: callbacks must run on the main thread.
+    // Preview called ExoPlayer from the IO callback thread, which
+    // throws and crashes the app when the Preview tab opens.
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private fun onMain(block: () -> Unit) { mainHandler.post(block) }
 
     fun loadLatest(onResult: (Project?, List<MediaEntity>) -> Unit) {
         io.execute {
             val entity = dao.latestProject()
             val project = entity?.let { runCatching { ProjectJson.decode(it.timelineJson) }.getOrNull() }
             val media = if (project != null) dao.mediaForProject(project.id) else emptyList()
-            onResult(project, media)
+            onMain { onResult(project, media) }
         }
     }
 
-    fun createProject(name: String, onResult: (Project) -> Unit) {
+    fun createProject(
+        name: String,
+        widthPx: Int = 1920,
+        heightPx: Int = 1080,
+        frameRate: Double = 30.0,
+        onResult: (Project) -> Unit,
+    ) {
         io.execute {
             val now = System.currentTimeMillis()
             val project = Project(
                 id = UUID.randomUUID().toString(),
                 name = name,
+                widthPx = widthPx.coerceAtLeast(16),
+                heightPx = heightPx.coerceAtLeast(16),
+                frameRate = frameRate,
                 tracks = listOf(
                     Track(id = "track-video", type = TrackType.VIDEO, name = "Video"),
                     Track(id = "track-overlay", type = TrackType.OVERLAY, name = "Overlay"),
@@ -66,7 +82,7 @@ class ProjectRepository(context: Context) {
                 updatedAtEpochMs = now,
             )
             saveProject(project)
-            onResult(project)
+            onMain { onResult(project) }
         }
     }
 

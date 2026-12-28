@@ -470,3 +470,42 @@
 - ধাপ ৬–১৬ ফোনে অপরীক্ষিত; 4 GB/Android 8 ফোনে কিছুই
   পরীক্ষা হয়নি। Repo public; main branch protection ও stable
   keystore Secrets আছে কি না যাচাই হয়নি।
+
+
+## Redesign + crash fix round (after v1.0.0, Tamim's first test)
+
+- Tamim reported: the tab-based UI did not feel like a video
+  editor, and tapping Preview crashed the app.
+- Crash cause found in code: `ProjectRepository.loadLatest`
+  delivered its callback on the IO thread, and Preview called
+  ExoPlayer (`engine.load`) from that thread. ExoPlayer must be
+  used from the main thread, so opening Preview threw and crashed.
+  Fix: repository callbacks are posted to the main thread; Preview
+  also guards load/play with try/catch and a Bengali error, safe
+  aspect ratio, and an empty-project message. Phone re-test pending.
+- Redesign (layout ideas from reference editors incl. the
+  AbsentMotion recording Tamim sent; original code/design, no
+  copied assets): dark editor theme; Projects home with project
+  card (resolution/fps/duration/clips) and New Project sheet
+  (name, ratio 16:9/9:16/1:1/4:5, resolution 720p/1080p/4K,
+  frame rate 24/30/60); bottom navigation
+  Projects | Templates | AI | Tools; one Editor screen with top
+  bar (back, Export), preview canvas on top, timeline/tool panel
+  in the middle, and a bottom tool bar
+  (Timeline/Media/Audio/Text/Graphics/Effects/Transition/Colour/
+  Subtitle/AI/Export/More) reusing existing panels so all
+  features stay reachable.
+
+- Reference study (Tamim's guidance): Remotion and other popular
+  editors were studied for CONCEPTS only — composition/sequence
+  thinking (our Graphics templates are scenes with editable props:
+  text, colour, position, duration), frame-based time (preview now
+  shows frame-accurate HH:MM:SS:FF timecode), template/props
+  separation. Remotion is source-available under its own licence
+  (not plain open source) and is web/React, so no code is reused
+  in this Kotlin app. AbsentMotion likewise: layout ideas only.
+- Bug hunt beyond Preview: export now refuses an empty project
+  with a Bengali message instead of starting Transformer on an
+  empty plan; preview aspect/timecode guard zero values; repository
+  callbacks on main thread also protect Timeline/AI/Subtitle/
+  Export screens that update state from loadLatest.

@@ -103,6 +103,10 @@ fun ProjectExportScreen() {
 
     fun runExport(shortSidePx: Int) {
         val current = project ?: return
+        if (current.durationMs <= 0L) {
+            status = "Project খালি। আগে Media থেকে video যোগ করো, তারপর Export।"
+            return
+        }
         val plan = RenderPlanBuilder.build(current)
         val pack = StylePackSupport.byId(current.stylePackId)
         val (widthPx, heightPx) = if (pack != null) {

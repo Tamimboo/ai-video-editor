@@ -54,7 +54,7 @@ import androidx.compose.ui.graphics.Brush
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-fun ProjectPreviewScreen() {
+fun ProjectPreviewScreen(compact: Boolean = false) {
     val context = LocalContext.current
     val repository = remember { ProjectRepository(context) }
     var status by remember { mutableStateOf("Project লোড হচ্ছে…") }
@@ -81,11 +81,19 @@ fun ProjectPreviewScreen() {
             } else {
                 currentProject = project
                 uriBySourceId = media.associate { it.id to Uri.parse(it.uriString) }
-                val plan = RenderPlanBuilder.build(project)
-                durationMs = plan.durationMs
-                // Resolver reads the state map, so load after setting it.
-                engine.load(plan)
-                status = "Project: ${project.name}, মোট ${(plan.durationMs / 1000)} সেকেন্ড। Play চাপো।"
+                runCatching {
+                    val plan = RenderPlanBuilder.build(project)
+                    durationMs = plan.durationMs
+                    engine.load(plan)
+                    status = if (plan.durationMs <= 0L) {
+                        "Project খালি। Media থেকে video যোগ করো।"
+                    } else {
+                        "Project: ${project.name}, মোট ${(plan.durationMs / 1000)} সেকেন্ড। Play চাপো।"
+                    }
+                }.onFailure { error ->
+                    status = "Preview লোড হয়নি: ${error.message ?: "অজানা সমস্যা"}। " +
+                        "Log Share দিয়ে report পাঠাও।"
+                }
             }
         }
     }
@@ -110,11 +118,13 @@ fun ProjectPreviewScreen() {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
+            .padding(if (compact) 8.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Preview (project timeline)", style = MaterialTheme.typography.titleMedium)
-        Text(status, style = MaterialTheme.typography.bodyMedium)
+        if (!compact) {
+            Text("Preview (project timeline)", style = MaterialTheme.typography.titleMedium)
+        }
+        Text(status, style = MaterialTheme.typography.bodySmall)
 
         if (compareBeforeJson != null && currentProject != null) {
             Text(
@@ -165,8 +175,8 @@ fun ProjectPreviewScreen() {
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(
-                    (currentProject?.widthPx ?: 1920).toFloat() /
-                        (currentProject?.heightPx ?: 1080).toFloat(),
+                    ((currentProject?.widthPx ?: 1920).coerceAtLeast(16)).toFloat() /
+                        ((currentProject?.heightPx ?: 1080).coerceAtLeast(16)).toFloat(),
                 )
                 .background(Color.Black),
         ) {
@@ -285,13 +295,15 @@ fun ProjectPreviewScreen() {
                 },
                 valueRange = 0f..durationMs.toFloat(),
             )
-            Text("${positionMs / 1000} / ${durationMs / 1000} সেকেন্ড")
+            Text(
+                timecode(positionMs, currentProject?.frameRate ?: 30.0) +
+                    " / " + timecode(durationMs, currentProject?.frameRate ?: 30.0),
+            )
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
-                engine.play()
-                playing = true
+                runCatching { engine.play() }.onSuccess { playing = true }
             }) { Text("Play") }
             OutlinedButton(onClick = {
                 engine.pause()
@@ -329,4 +341,17 @@ private fun colorMatrixFor(color: ColorSettings): ColorMatrix {
         set(adjust)
         timesAssign(sat)
     }
+}
+
+/** Frame-accurate timecode HH:MM:SS:FF (editor convention). */
+private fun timecode(ms: Long, fps: Double): String {
+    val safeFps = if (fps > 0.0) fps else 30.0
+    val totalSeconds = ms / 1000L
+    val frames = ((ms % 1000L) * safeFps / 1000.0).toInt()
+    return "%02d:%02d:%02d:%02d".format(
+        totalSeconds / 3600L,
+        (totalSeconds % 3600L) / 60L,
+        totalSeconds % 60L,
+        frames,
+    )
 }
