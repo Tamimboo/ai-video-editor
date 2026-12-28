@@ -100,7 +100,7 @@
   নিশ্চিত করা হয়নি)।
 - HDR/VFR video-র metadata।
 
-## ধাপ ৬ — চলছে
+## ধাপ ৬ — সম্পন্ন
 - Tamim ধাপ ৬ শুরু করার অনুমতি দিয়েছেন (2026-12-28)।
 - Preview tab এখন saved project-এর timeline চালায়
   (ExoPlayer playlist, play/pause/seek, আলাদা music player)।
@@ -109,8 +109,28 @@
 - নতুন library নেই (Media3 আগেরটাই)।
 
 পরীক্ষিত:
+- Cloud CI সফল; PR #7 merge হয়েছে (Tamim-এর স্থায়ী অনুমতিতে,
+  2026-12-28: এখন থেকে প্রতি ধাপে আলাদা অনুমতি লাগবে না, ধাপগুলো
+  একে একে চলবে, Tamim export/test করে ফল জানাবেন)।
+
+অপরীক্ষিত:
+- Oppo A95-এ project preview চলা ও export ফল preview-র সঙ্গে মেলা
+  (Tamim-এর ফোন পরীক্ষা বাকি)।
+- একাধিক clip পরপর মসৃণ চলা, music sync।
+
+## ধাপ ৭ — চলছে
+- নতুন Timeline tab (Project | Timeline | Preview | Export | Bangla ASR):
+  ছয়টি track row-তে clip block, horizontal scroll, zoom in/out,
+  ruler-এ tap/drag করে playhead, clip tap করে select, clip টেনে
+  সরানো (MoveClip command), শুরু/শেষ ±0.5s trim button (TrimClip),
+  undo/redo, সফল বদলে autosave। ভুল command (যেমন overlap) engine
+  আটকে দেয় ও বার্তা দেখায়।
+- Waveform এখন deterministic placeholder bar; আসল waveform
+  extraction পরে। নতুন library নেই।
+
+পরীক্ষিত:
 - Cloud CI-তে test ও APK build (PR-এর CI ফল দেখো)।
 
 অপরীক্ষিত:
-- Oppo A95-এ project preview চলা ও export ফল preview-র সঙ্গে মেলা।
-- একাধিক clip পরপর মসৃণ চলা, music sync।
+- Oppo A95-এ timeline drag/trim/zoom মসৃণ চলা।
+- ৫০টি clip নিয়ে মসৃণ চলা (ধাপের সমাপ্তি শর্ত)।
