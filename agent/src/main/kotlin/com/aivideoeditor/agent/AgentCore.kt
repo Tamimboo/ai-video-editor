@@ -1,6 +1,7 @@
 package com.aivideoeditor.agent
 
 import com.aivideoeditor.timeline.AddCaptions
+import com.aivideoeditor.timeline.AddClip
 import com.aivideoeditor.timeline.AddMusic
 import com.aivideoeditor.timeline.AddTransition
 import com.aivideoeditor.timeline.ApplyLook
