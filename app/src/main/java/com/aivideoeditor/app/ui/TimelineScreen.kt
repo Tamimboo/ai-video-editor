@@ -103,7 +103,7 @@ import kotlin.math.roundToLong
  * are a deterministic placeholder; real waveform extraction is later.
  */
 @Composable
-fun TimelineScreen() {
+fun TimelineScreen(panel: String = "Timeline") {
     val context = LocalContext.current
     val repository = remember { ProjectRepository(context) }
     val engine = remember { DefaultTimelineEngine() }
@@ -502,6 +502,27 @@ fun TimelineScreen() {
         }
     }
 
+    val mediaImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        val current = project
+        if (uri != null && current != null) {
+            status = "ভিডিও import হচ্ছে…"
+            repository.importVideo(current, uri) { updated, media, error ->
+                if (updated != null) {
+                    project = updated
+                    if (media != null) {
+                        mediaNames = mediaNames + (media.id to media.displayName)
+                        mediaUris = mediaUris + (media.id to media.uriString)
+                    }
+                    status = "ভিডিও যোগ হয়েছে। Timeline-এ clip দেখো।"
+                } else {
+                    status = "ভিডিও যোগ ব্যর্থ: ${error ?: "অজানা সমস্যা"}"
+                }
+            }
+        }
+    }
+
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -621,7 +642,19 @@ fun TimelineScreen() {
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Timeline (manual tools + Graphics)", style = MaterialTheme.typography.titleMedium)
+        Text(
+            when (panel) {
+                "Media" -> "Media — ভিডিও যোগ করো"
+                "Audio" -> "Audio — music, voice-over, শব্দ"
+                "Text" -> "Text — লেখা ও sticker"
+                "Graphics" -> "Graphics — title, shape, chart"
+                "Effects" -> "Effects — effect preset"
+                "Transition" -> "Transition — clip বদলের ধরন"
+                "Colour" -> "Colour — রঙের look"
+                else -> "Timeline — clip কাটো, সাজাও"
+            },
+            style = MaterialTheme.typography.titleMedium,
+        )
         Text(status, style = MaterialTheme.typography.bodyMedium)
         Text(
             "Playhead: ${playheadMs / 1000.0} সেকেন্ড",
@@ -870,6 +903,33 @@ fun TimelineScreen() {
             style = MaterialTheme.typography.bodySmall,
         )
 
+        if (panel == "Media") {
+            Text(
+                "নতুন ভিডিও যোগ করতে নিচের বোতাম চাপো। যোগ হলে timeline-এ clip দেখা যাবে।",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Button(onClick = { mediaImportLauncher.launch(arrayOf("video/*")) }) {
+                Text("＋ ভিডিও যোগ করো")
+            }
+            val allClips = currentProject.tracks.flatMap { it.clips }
+            if (allClips.isEmpty()) {
+                Text("এখনো কোনো clip নেই। প্রথমে ভিডিও যোগ করো।")
+            } else {
+                Text("Project-এর clip (${allClips.size}টি):", style = MaterialTheme.typography.bodyMedium)
+                for (clip in allClips) {
+                    OutlinedButton(onClick = {
+                        selectedClipId = clip.id
+                        playheadMs = clip.startMs
+                    }) {
+                        Text(
+                            (mediaNames[clip.sourceId] ?: clip.text ?: clip.sourceId) +
+                                " • ${clip.durationMs / 1000.0}s",
+                        )
+                    }
+                }
+            }
+        }
+
         if (selectedClip != null) {
             Text(
                 "বাছাই করা clip: শুরু ${selectedClip.startMs / 1000.0}s, " +
@@ -878,6 +938,7 @@ fun TimelineScreen() {
                     if (selectedClip.locked) ", locked" else "",
                 style = MaterialTheme.typography.bodyMedium,
             )
+            if (panel == "Timeline") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = {
                     trimStart(selectedClip, -500L) { cmd -> applyCommand(cmd, "শুরু trim হয়েছে।") }
@@ -956,6 +1017,8 @@ fun TimelineScreen() {
                     )
                 }) { Text("Crop বদলাও") }
             }
+            }
+            if (panel == "Colour") {
             // ---- Step 14: colour looks + sliders ----
             Text("রঙের Look বেছে নাও:", style = MaterialTheme.typography.bodySmall)
             Row(
@@ -1023,6 +1086,8 @@ fun TimelineScreen() {
                 valueRange = -1f..1f,
             )
 
+            }
+            if (panel == "Transition") {
             // ---- Step 14: transition panel (preset + duration) ----
             Text(
                 "Transition (এই clip শুরুর সময়): " +
@@ -1067,6 +1132,8 @@ fun TimelineScreen() {
                 }
             }
 
+            }
+            if (panel == "Effects") {
             // ---- Step 14: effect presets panel ----
             Text("Effect preset (চালু/বন্ধ করো):", style = MaterialTheme.typography.bodySmall)
             for (preset in EffectPresets.all) {
@@ -1139,6 +1206,8 @@ fun TimelineScreen() {
                     )
                 }
             }
+            }
+            if (panel == "Audio") {
             Text(
                 "শব্দ (ধাপ ৯): volume ${(selectedClip.audio.volume * 100).toInt()}%, " +
                     "fade in ${selectedClip.audio.fadeInMs / 1000.0}s, " +
@@ -1222,10 +1291,14 @@ fun TimelineScreen() {
                     },
                 )
             }
+            }
         } else {
-            Text("কোনো clip বাছাই করা হয়নি। Clip-এ tap করো।")
+            if (panel in listOf("Timeline", "Colour", "Transition", "Effects", "Audio")) {
+                Text("কোনো clip বাছাই করা হয়নি। উপরের timeline-এ clip-এ tap করো।")
+            }
         }
 
+        if (panel == "Text") {
         Text("Text ও sticker (playhead-এর জায়গায়, ৩ সেকেন্ড):", style = MaterialTheme.typography.bodyMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { showTextDialog = true }) { Text("Text যোগ করো") }
@@ -1239,6 +1312,8 @@ fun TimelineScreen() {
             "Text/sticker Preview ও export দুটোতেই দেখা যাবে (export-এ স্থির)।",
             style = MaterialTheme.typography.bodySmall,
         )
+        }
+        if (panel == "Timeline") {
         // ---- Step 13: Style Packs ----
         Text("Style Pack (ভিডিওর ধরন):", style = MaterialTheme.typography.bodyMedium)
         Row(
@@ -1334,6 +1409,8 @@ fun TimelineScreen() {
             )
         }
 
+        }
+        if (panel == "Graphics") {
         // ---- Step 13: Graphics panel (bottom property-panel style) ----
         Text(
             "Graphics (Title / Lower Third / Subtitle style, playhead-এর জায়গায়):",
@@ -1684,6 +1761,8 @@ fun TimelineScreen() {
             style = MaterialTheme.typography.bodySmall,
         )
 
+        }
+        if (panel == "Audio") {
         Text("Music ও voice-over (playhead-এর জায়গায়):", style = MaterialTheme.typography.bodyMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { musicLauncher.launch(arrayOf("audio/*")) }) {
@@ -1711,6 +1790,7 @@ fun TimelineScreen() {
                 "১০০%-এ আটকে থাকে, export-এ পুরোটা যায়।",
             style = MaterialTheme.typography.bodySmall,
         )
+        }
     }
 
     if (showTextDialog) {

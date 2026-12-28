@@ -1,6 +1,7 @@
 package com.aivideoeditor.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,8 +34,8 @@ import androidx.compose.ui.unit.dp
  * Existing feature screens are reused as panels so nothing is lost.
  */
 @Composable
-fun EditorScreen(onBack: () -> Unit) {
-    var tool by remember { mutableStateOf("Timeline") }
+fun EditorScreen(onBack: () -> Unit, startTool: String = "Media") {
+    var tool by remember { mutableStateOf(startTool) }
     val tools = listOf(
         "Timeline" to "▦",
         "Media" to "▣",
@@ -90,12 +91,13 @@ fun EditorScreen(onBack: () -> Unit) {
                 .weight(0.62f),
             color = Color(0xFF0F1930),
         ) {
+            // UI fix round: every tool opens ONLY its own menu/panel.
             when (tool) {
                 "Subtitle" -> AnalysisScreen()
                 "AI" -> AiScreen()
                 "Export" -> ProjectExportScreen()
                 "More" -> SettingsScreen()
-                else -> TimelineScreen()
+                else -> TimelineScreen(panel = tool)
             }
         }
 
@@ -111,7 +113,11 @@ fun EditorScreen(onBack: () -> Unit) {
             for ((label, icon) in tools) {
                 val selected = tool == label
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (selected) Color(0xFF3B82F6) else Color(0xFF2A3B5C),
+                    ),
                     color = if (selected) Color(0xFF2563EB) else Color(0xFF1B2A47),
                     onClick = { tool = label },
                 ) {
