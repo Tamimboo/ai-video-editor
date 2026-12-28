@@ -17,6 +17,7 @@ enum class TimelineEventType {
     LOOK_APPLIED,
     LOCK_CHANGED,
     TRANSFORM_CHANGED,
+    AUDIO_CHANGED,
     ROUND_STARTED,
     ROUND_FINISHED,
 }

@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.room.Room
 import com.aivideoeditor.timeline.AddClip
+import com.aivideoeditor.timeline.AddMusic
 import com.aivideoeditor.timeline.Clip
 import com.aivideoeditor.timeline.CommandResult
 import com.aivideoeditor.timeline.CreatedBy
@@ -149,6 +150,147 @@ class ProjectRepository(context: Context) {
                 }
             } catch (e: Exception) {
                 onResult(null, null, e.message ?: "Import ব্যর্থ হয়েছে")
+            }
+        }
+    }
+
+    /**
+     * Step 9: import a music file at [startMs] on the MUSIC track
+     * (shifted right past any overlap), persist read permission,
+     * save the media row so preview/export can resolve it.
+     */
+    fun importMusic(
+        project: Project,
+        uri: Uri,
+        startMs: Long,
+        onResult: (Project?, MediaEntity?, String?) -> Unit,
+    ) {
+        io.execute {
+            try {
+                runCatching {
+                    appContext.contentResolver.takePersistableUriPermission(
+                        uri,
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                }
+                val metadata = readMetadata(uri)
+                if (metadata.durationMs <= 0L) {
+                    onResult(null, null, "Music ফাইলের দৈর্ঘ্য পড়া যায়নি")
+                    return@execute
+                }
+                val media = MediaEntity(
+                    id = UUID.randomUUID().toString(),
+                    projectId = project.id,
+                    uriString = uri.toString(),
+                    displayName = metadata.displayName,
+                    mimeType = metadata.mimeType,
+                    durationMs = metadata.durationMs,
+                    widthPx = 0,
+                    heightPx = 0,
+                    rotationDegrees = 0,
+                    bitrateBps = metadata.bitrateBps,
+                    thumbnailPath = null,
+                    createdAtEpochMs = System.currentTimeMillis(),
+                )
+                dao.upsertMedia(media)
+                addAudioClip(project, media, TrackType.MUSIC, startMs, onResult)
+            } catch (e: Exception) {
+                onResult(null, null, e.message ?: "Music যোগ হয়নি")
+            }
+        }
+    }
+
+    /**
+     * Step 9: add a recorded voice-over file (in app storage) at
+     * [startMs] on the VOICE track.
+     */
+    fun addRecordedVoice(
+        project: Project,
+        file: File,
+        startMs: Long,
+        onResult: (Project?, MediaEntity?, String?) -> Unit,
+    ) {
+        io.execute {
+            try {
+                val uri = Uri.fromFile(file)
+                val metadata = readMetadata(uri)
+                if (metadata.durationMs <= 0L) {
+                    onResult(null, null, "Recording-এর দৈর্ঘ্য পড়া যায়নি")
+                    return@execute
+                }
+                val media = MediaEntity(
+                    id = UUID.randomUUID().toString(),
+                    projectId = project.id,
+                    uriString = uri.toString(),
+                    displayName = file.name,
+                    mimeType = metadata.mimeType ?: "audio/mp4",
+                    durationMs = metadata.durationMs,
+                    widthPx = 0,
+                    heightPx = 0,
+                    rotationDegrees = 0,
+                    bitrateBps = metadata.bitrateBps,
+                    thumbnailPath = null,
+                    createdAtEpochMs = System.currentTimeMillis(),
+                )
+                dao.upsertMedia(media)
+                addAudioClip(project, media, TrackType.VOICE, startMs, onResult)
+            } catch (e: Exception) {
+                onResult(null, null, e.message ?: "Voice-over যোগ হয়নি")
+            }
+        }
+    }
+
+    private fun addAudioClip(
+        project: Project,
+        media: MediaEntity,
+        trackType: TrackType,
+        startMs: Long,
+        onResult: (Project?, MediaEntity?, String?) -> Unit,
+    ) {
+        val track = project.tracks.firstOrNull { it.type == trackType }
+        if (track == null) {
+            onResult(null, null, "Track পাওয়া যায়নি")
+            return
+        }
+        // Place at the requested position, shifting right past overlaps.
+        var start = startMs.coerceAtLeast(0L)
+        var moved = true
+        while (moved) {
+            moved = false
+            for (clip in track.clips) {
+                if (start < clip.endMs && start + media.durationMs > clip.startMs) {
+                    start = clip.endMs
+                    moved = true
+                }
+            }
+        }
+        val clip = Clip(
+            id = UUID.randomUUID().toString(),
+            sourceId = media.id,
+            sourceInMs = 0L,
+            sourceOutMs = media.durationMs.coerceAtLeast(1L),
+            startMs = start,
+            createdBy = CreatedBy.USER,
+            audio = if (trackType == TrackType.MUSIC) {
+                com.aivideoeditor.timeline.AudioSettings(duckUnderVoice = true)
+            } else {
+                com.aivideoeditor.timeline.AudioSettings()
+            },
+        )
+        val command = if (trackType == TrackType.MUSIC) {
+            AddMusic(track.id, clip, CreatedBy.USER, "manual music")
+        } else {
+            AddClip(track.id, clip, CreatedBy.USER, "manual voice-over")
+        }
+        when (val result = engine.apply(project, command, null)) {
+            is CommandResult.Applied -> {
+                val updated = result.project.copy(updatedAtEpochMs = System.currentTimeMillis())
+                saveProject(updated)
+                onResult(updated, media, null)
+            }
+
+            is CommandResult.Rejected -> {
+                onResult(null, null, result.errors.joinToString { it.message })
             }
         }
     }

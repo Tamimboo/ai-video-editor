@@ -114,6 +114,17 @@ data class SetTransform(
     override val confidence: Double? = null,
 ) : TimelineCommand
 
+/** Added in step 9 (additive contract change, noted in docs/PROGRESS.md):
+ * volume/fade/ducking need a validated command; AudioSettings fields
+ * already existed in the step 3 model. */
+data class SetAudio(
+    val clipId: String,
+    val audio: AudioSettings,
+    override val actor: CreatedBy,
+    override val reason: String? = null,
+    override val confidence: Double? = null,
+) : TimelineCommand
+
 data class SetLocked(
     val clipId: String,
     val locked: Boolean,

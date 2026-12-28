@@ -136,7 +136,7 @@
 - Oppo A95-এ timeline drag/trim/zoom মসৃণ চলা।
 - ৫০টি clip নিয়ে মসৃণ চলা (ধাপের সমাপ্তি শর্ত)।
 
-## ধাপ ৮ — চলছে
+## ধাপ ৮ — সম্পন্ন
 - Timeline screen-এ manual tools: playhead-এ split, delete,
   আগের/পরের clip-এর সঙ্গে জায়গা বদল (reorder), speed
   0.5/1/1.5/2x, ৯০° ঘূর্ণন, crop preset ঘূর্ণায়মান, filter
@@ -154,7 +154,8 @@
 - নতুন library নেই।
 
 পরীক্ষিত:
-- Cloud CI-তে test ও APK build (PR-এর CI ফল দেখো)।
+- Cloud CI সফল; PR #9 main-এ merge হয়েছে (Tamim-এর স্থায়ী
+  অনুমতিতে, 2026-12-28)।
 
 অপরীক্ষিত:
 - Oppo A95-এ সব manual tool, preview overlay/ঘূর্ণন/filter,
@@ -163,3 +164,39 @@
   (preview-তে দেখা যায়); পরে motion graphics ধাপে আসবে।
 - Warm/Cool-এর temperature অংশ preview/export-এ এখনো
   প্রয়োগ হয় না, শুধু saturation অংশ হয়।
+
+## ধাপ ৯ — চলছে
+- Timeline screen-এ শব্দের কাজ: বাছাই করা clip-এর volume slider
+  (০–১৫০%), fade in/out বেছে নেওয়া (০/০.৫/১/২ সেকেন্ড),
+  ducking চালু/বন্ধ। সব বদল `SetAudio` command দিয়ে, autosave
+  ও undo/redoসহ।
+- চুক্তিতে additive বদল: নতুন `SetAudio` command ও
+  `AUDIO_CHANGED` event (AudioSettings field ধাপ ৩ থেকেই ছিল;
+  volume ০–১৫০% ও fade clip-এর দৈর্ঘ্যের মধ্যে যাচাই হয়)।
+  `docs/CONTRACTS.md`-তে নোট আছে।
+- Music যোগ: audio ফাইল বেছে playhead-এ MUSIC track-এ বসে
+  (overlap হলে ডানে সরে), ducking চালু অবস্থায়। ফাইলের
+  permission ও media row save হয়, তাই preview/export চেনে।
+- Voice-over: microphone অনুমতি চেয়ে record (AAC .m4a, অ্যাপের
+  নিজের ফোল্ডারে), থামালে playhead-এ VOICE track-এ বসে।
+  অনুমতি না দিলে বাংলায় বার্তা।
+- Preview: video/music/voice আলাদা player; clip volume ও fade
+  অনুযায়ী শব্দ বদলায়; music-এ ducking থাকলে কথা (voice/video)
+  চলার সময় music ২৫%-এ নেমে যায়, কথা পরিষ্কার থাকে।
+  Preview-তে volume ১০০%-এর বেশি ১০০%-এ আটকে থাকে
+  (ExoPlayer-এর সীমা); export-এ পুরো ১৫০% পর্যন্ত যায়।
+- Export: নিজের লেখা GainFadeAudioProcessor (Media3
+  BaseAudioProcessor, PCM 16-bit/float) দিয়ে প্রতি clip-এর
+  volume, fade ও ducking window প্রয়োগ হয়; music ও voice
+  আলাদা sequence। অন্য PCM encoding হলে processor বাইপাস হয়।
+- নতুন library নেই; শুধু RECORD_AUDIO permission যোগ হয়েছে।
+
+পরীক্ষিত:
+- Cloud CI-তে test ও APK build (PR-এর CI ফল দেখো)।
+  SetAudio-র unit test যোগ হয়েছে।
+
+অপরীক্ষিত:
+- Oppo A95-এ volume/fade শোনা, music যোগ, voice-over record,
+  ducking-এ কথা পরিষ্কার থাকা, export-এ শব্দের বদল ঠিক আসা।
+- Music/voice clip-এর মাঝে ফাঁক থাকলে preview sync আনুমানিক
+  (playlist পরপর চলে); export-এ sequence-ও পরপর বসে।

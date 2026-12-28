@@ -228,4 +228,39 @@ class TimelineEngineTest {
         )
         assertTrue(rejectedCodes(bad).isNotEmpty())
     }
+
+    @Test
+    fun setAudioAppliesAndRejectsBadVolumeAndFade() {
+        val engine = engine()
+        var p = project(clip("a", 0L))
+        p = applied(
+            engine.apply(
+                p,
+                SetAudio(
+                    "a",
+                    AudioSettings(volume = 0.5, fadeInMs = 1_000L, fadeOutMs = 2_000L, duckUnderVoice = true),
+                    CreatedBy.USER,
+                ),
+                null,
+            ),
+        )
+        val audio = p.clipById("a")!!.audio
+        assertEquals(0.5, audio.volume, 0.0)
+        assertEquals(1_000L, audio.fadeInMs)
+        assertTrue(audio.duckUnderVoice)
+
+        val badVolume = engine.apply(
+            p,
+            SetAudio("a", AudioSettings(volume = 2.0), CreatedBy.USER),
+            null,
+        )
+        assertTrue(badVolume is CommandResult.Rejected)
+
+        val badFade = engine.apply(
+            p,
+            SetAudio("a", AudioSettings(fadeInMs = 99_000L), CreatedBy.USER),
+            null,
+        )
+        assertTrue(badFade is CommandResult.Rejected)
+    }
 }

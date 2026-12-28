@@ -145,6 +145,20 @@ class DefaultTimelineEngine(
                 }
             }
 
+            is SetAudio -> {
+                val clip = requireClip(project, command.clipId, command.actor, errors)
+                val a = command.audio
+                val fadeOk = clip == null ||
+                    (a.fadeInMs in 0..clip.durationMs && a.fadeOutMs in 0..clip.durationMs)
+                if (a.volume !in 0.0..1.5 || !fadeOk) {
+                    errors += err(
+                        ValidationErrorCode.INVALID_TIME_RANGE,
+                        "audio volume must be 0-150% and fades within clip duration",
+                        command.clipId,
+                    )
+                }
+            }
+
             is SetLocked -> {
                 // Only the user locks/unlocks; AI cannot unlock its way in.
                 val clip = project.clipById(command.clipId)
@@ -282,6 +296,13 @@ class DefaultTimelineEngine(
                 val changed = clip.copy(transform = command.transform)
                 replaceClip(project, clip.id, changed) to
                     listOf(event(TimelineEventType.TRANSFORM_CHANGED, clip, changed, command, roundId))
+            }
+
+            is SetAudio -> {
+                val clip = project.clipById(command.clipId)!!
+                val changed = clip.copy(audio = command.audio)
+                replaceClip(project, clip.id, changed) to
+                    listOf(event(TimelineEventType.AUDIO_CHANGED, clip, changed, command, roundId))
             }
 
             is SetLocked -> {

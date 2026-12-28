@@ -84,6 +84,7 @@ fun ProjectPreviewScreen() {
                     positionMs = engine.currentPositionMs()
                     val segment = engine.currentVideoSegment(positionMs)
                     if (segment != null) engine.applySpeed(segment.speed.toFloat())
+                    engine.applyVolumes(positionMs)
                     handler.postDelayed(this, 250L)
                 }
             }
