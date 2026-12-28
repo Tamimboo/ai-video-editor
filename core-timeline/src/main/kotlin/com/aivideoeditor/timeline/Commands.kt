@@ -125,6 +125,17 @@ data class SetAudio(
     override val confidence: Double? = null,
 ) : TimelineCommand
 
+/** Added in step 10 (additive contract change, noted in docs/PROGRESS.md):
+ * subtitle text correction needs a validated command; Clip.text
+ * already existed in the step 3 model. */
+data class SetCaptionText(
+    val clipId: String,
+    val text: String,
+    override val actor: CreatedBy,
+    override val reason: String? = null,
+    override val confidence: Double? = null,
+) : TimelineCommand
+
 data class SetLocked(
     val clipId: String,
     val locked: Boolean,

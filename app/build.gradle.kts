@@ -53,6 +53,10 @@ android {
 }
 
 dependencies {
+    // Step 10 fallback: no sherpa-onnx AAR dependency. The
+    // build-time AAR fetch failed CI four times, so Bangla ASR
+    // inference is a clearly-marked stub for now (see BanglaAsr.kt
+    // and docs/PROGRESS.md); model download stays.
     implementation(project(":core-timeline"))
     implementation(project(":media"))
     implementation(project(":analysis"))
@@ -76,3 +80,5 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
 }
+
+

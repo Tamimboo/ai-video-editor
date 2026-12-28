@@ -165,7 +165,7 @@
 - Warm/Cool-এর temperature অংশ preview/export-এ এখনো
   প্রয়োগ হয় না, শুধু saturation অংশ হয়।
 
-## ধাপ ৯ — চলছে
+## ধাপ ৯ — সম্পন্ন (PR #10 merge হয়েছে)
 - Timeline screen-এ শব্দের কাজ: বাছাই করা clip-এর volume slider
   (০–১৫০%), fade in/out বেছে নেওয়া (০/০.৫/১/২ সেকেন্ড),
   ducking চালু/বন্ধ। সব বদল `SetAudio` command দিয়ে, autosave
@@ -200,3 +200,39 @@
   ducking-এ কথা পরিষ্কার থাকা, export-এ শব্দের বদল ঠিক আসা।
 - Music/voice clip-এর মাঝে ফাঁক থাকলে preview sync আনুমানিক
   (playlist পরপর চলে); export-এ sequence-ও পরপর বসে।
+
+## ধাপ ১০ — চলছে
+- নতুন **Subtitle** tab (আগের Bangla ASR spike screen-এর জায়গায়):
+  প্রথম video clip বিশ্লেষণ করে নীরব অংশ, কথার অংশ ও shot
+  বদলের সম্ভাব্য সময় বের করে (Footage Index JSON ফাইলে save হয়)।
+  শব্দ পড়া MediaExtractor+MediaCodec দিয়ে, shot histogram
+  MediaMetadataRetriever-এর frame থেকে; সব ফোনেই, cloud নয়।
+- "নীরব অংশ কাটো": নিশ্চিত করার পর CutRange command-এ এক
+  atomic round-এ কাটে, এক Undo-তে ফেরত আসে। আসল ফাইল বদলায় না।
+- বাংলা model download: SayedShaun/bangla-zipformer-onnx int8
+  (প্রায় 74 MB, CC BY-SA 4.0, কৃতিত্বসহ), pinned revision থেকে,
+  সম্মতির পর, checksum (SHA-256) যাচাইসহ। Model repo/APK-তে নেই।
+  tokens.txt-এর প্রকাশিত SHA-256 নেই, তাই আকার যাচাই ও হিসাব
+  করা hash save হয়—সৎভাবে screen/কোডে লেখা আছে।
+- ASR engine: sherpa-onnx v2.0.4 AAR build-এর সময় download
+  করার পথ CI-তে চারবার fail করেছে (log পড়া যায়নি, workflow
+  ফাইল integration দিয়ে বদলানো যায় না)। তাই fallback নেওয়া
+  হয়েছে: AAR dependency সরিয়ে BanglaAsr এখন সৎভাবে চিহ্নিত
+  stub—"ASR engine এখনো যুক্ত হয়নি" বলে। Model download,
+  বিশ্লেষণ, নীরব অংশ কাটা, Footage Index ও subtitle editor
+  পুরোপুরি কাজ করে। ASR inference খোলা ঝুঁকি হিসেবে থাকে;
+  সঠিক Maven coordinate বা workflow বদলের সুযোগ এলে যুক্ত
+  করা হবে। Chunk/AddCaptions-এর নকশা তৈরি আছে।
+- Subtitle ঠিক করা: তালিকা থেকে tap করে লেখা বদলানো
+  (`SetCaptionText` additive command + `CAPTION_EDITED` event,
+  চুক্তিতে নোট আছে) ও মোছা যায়।
+- নতুন permission: INTERNET (শুধু model download-এর জন্য)।
+
+পরীক্ষিত:
+- Cloud CI-তে test ও APK build (PR-এর CI ফল দেখো)।
+  Silence/shot/chunk/FootageIndex JSON-এর unit test যোগ হয়েছে।
+
+অপরীক্ষিত:
+- Oppo A95-এ বিশ্লেষণ ও model download। ASR inference এখনো
+  যুক্তই হয়নি (উপরে দেখো), তাই গতি/নির্ভুলতা অজানা।
+- Export-এ subtitle এখনো আসে না (preview-তে দেখা যায়)।

@@ -3,6 +3,8 @@
 
     <!-- Step 9: voice-over recording (asked at runtime in the UI). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Step 10: one-time Bangla ASR model download (user consent in UI). -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="true"

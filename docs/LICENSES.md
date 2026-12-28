@@ -23,10 +23,18 @@
 | AndroidX Room (runtime ও compiler) | 2.8.5 | Apache 2.0 |
 | KSP (build-time code generation) | 2.3.15 | Apache 2.0 |
 
-বাংলা ASR এখনো যুক্ত হয়নি: sherpa-onnx, whisper.cpp ও ASR model
-যোগ করার আগে প্রতিটির version, licence ও আকার যাচাই করতে হবে।
 আগে থাকা অব্যবহৃত whisper-android dependency সরিয়ে দেওয়া হয়েছে,
 কারণ তার licence যাচাই হয়নি।
+
+## ধাপ ১০-এ ব্যবহৃত (2026-12-28 যাচাই)
+| জিনিস | Version | Licence |
+|---|---|---|
+| sherpa-onnx (পরিকল্পিত ASR engine, এখনো যুক্ত হয়নি—CI AAR পথ fail) | 2.0.4 | Apache 2.0 |
+| SayedShaun/bangla-zipformer-onnx int8 model (user download, APK-তে নয়) | revision d3698b7 | CC BY-SA 4.0 |
+
+Model-এর কৃতিত্ব: SayedShaun। CC BY-SA 4.0 মানে কৃতিত্ব দিতে হবে
+এবং বদলানো model ছড়ালে একই licence রাখতে হবে। Base model-এর
+licence অস্পষ্ট থাকার ঝুঁকি model card-এই উল্লেখ আছে।
 
 ## পরে বিবেচনার জন্য (এখনো যোগ হয়নি, যাচাই বাকি)
 Koog, LiteRT, MediaPipe, Lottie, Silero VAD, TransNetV2, LiTr,

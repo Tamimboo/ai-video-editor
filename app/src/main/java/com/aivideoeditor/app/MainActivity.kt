@@ -22,8 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import com.aivideoeditor.app.spikes.BanglaAsrSpikeScreen
 import com.aivideoeditor.app.spikes.SpikeLogStore
+import com.aivideoeditor.app.ui.AnalysisScreen
 import com.aivideoeditor.app.ui.ProjectExportScreen
 import com.aivideoeditor.app.ui.ProjectPreviewScreen
 import com.aivideoeditor.app.ui.ProjectScreen
@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 val context = LocalContext.current
                 var selectedTab by remember { mutableIntStateOf(0) }
-                val tabs = listOf("Project", "Timeline", "Preview", "Export", "Bangla ASR")
+                val tabs = listOf("Project", "Timeline", "Preview", "Export", "Subtitle")
 
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
                             1 -> TimelineScreen()
                             2 -> ProjectPreviewScreen()
                             3 -> ProjectExportScreen()
-                            4 -> BanglaAsrSpikeScreen()
+                            4 -> AnalysisScreen()
                         }
                     }
                 }
