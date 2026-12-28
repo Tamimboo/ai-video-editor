@@ -35,7 +35,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
+import com.aivideoeditor.app.data.ProjectJson
 import com.aivideoeditor.app.data.ProjectRepository
+import com.aivideoeditor.timeline.Project
 import com.aivideoeditor.app.engine.ExoPlayerPreviewEngine
 import com.aivideoeditor.timeline.RenderPlanBuilder
 
@@ -53,6 +55,10 @@ fun ProjectPreviewScreen() {
     var positionMs by remember { mutableLongStateOf(0L) }
     var playing by remember { mutableStateOf(false) }
     var uriBySourceId by remember { mutableStateOf<Map<String, Uri>>(emptyMap()) }
+    // Step 12 before/after compare.
+    var currentProject by remember { mutableStateOf<Project?>(null) }
+    var showingBefore by remember { mutableStateOf(false) }
+    val compareBeforeJson = AiSharedState.compareBeforeJson
 
     val engine = remember {
         ExoPlayerPreviewEngine(context) { sourceId -> uriBySourceId[sourceId] }
@@ -66,6 +72,7 @@ fun ProjectPreviewScreen() {
             if (project == null) {
                 status = "কোনো project নেই। আগে Project tab-এ project বানিয়ে video import করো।"
             } else {
+                currentProject = project
                 uriBySourceId = media.associate { it.id to Uri.parse(it.uriString) }
                 val plan = RenderPlanBuilder.build(project)
                 durationMs = plan.durationMs
@@ -101,6 +108,34 @@ fun ProjectPreviewScreen() {
     ) {
         Text("Preview (ধাপ ৬: project timeline)", style = MaterialTheme.typography.titleMedium)
         Text(status, style = MaterialTheme.typography.bodyMedium)
+
+        if (compareBeforeJson != null && currentProject != null) {
+            Text(
+                "তুলনা: ${AiSharedState.compareLabel} — এখন " +
+                    if (showingBefore) "\"আগে\" দেখাচ্ছে" else "\"পরে\" দেখাচ্ছে",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    val before = runCatching { ProjectJson.decode(compareBeforeJson) }.getOrNull()
+                    if (before != null) {
+                        val plan = RenderPlanBuilder.build(before)
+                        durationMs = plan.durationMs
+                        positionMs = 0L
+                        engine.load(plan)
+                        showingBefore = true
+                    }
+                }) { Text("আগে") }
+                OutlinedButton(onClick = {
+                    val after = currentProject ?: return@OutlinedButton
+                    val plan = RenderPlanBuilder.build(after)
+                    durationMs = plan.durationMs
+                    positionMs = 0L
+                    engine.load(plan)
+                    showingBefore = false
+                }) { Text("পরে") }
+            }
+        }
 
         val currentSegment = engine.currentVideoSegment(positionMs)
         val saturation = 1.0 + (currentSegment?.color?.saturation ?: 0.0)

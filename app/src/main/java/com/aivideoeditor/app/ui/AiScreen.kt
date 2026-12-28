@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -29,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.aivideoeditor.agent.ActivitySummary
+import com.aivideoeditor.agent.AgentAction
 import com.aivideoeditor.agent.AgentPlan
 import com.aivideoeditor.agent.AgentPrompt
 import com.aivideoeditor.agent.FakePlanner
@@ -40,22 +43,39 @@ import com.aivideoeditor.agent.SilenceRange
 import com.aivideoeditor.app.agent.AiClient
 import com.aivideoeditor.app.agent.ProviderStore
 import com.aivideoeditor.app.analysis.FootageIndex
+import com.aivideoeditor.app.data.ProjectJson
 import com.aivideoeditor.app.data.ProjectRepository
 import com.aivideoeditor.timeline.AiProviderConfig
 import com.aivideoeditor.timeline.BuiltInStylePacks
+import com.aivideoeditor.timeline.AiVisibilityMode
 import com.aivideoeditor.timeline.CommandResult
 import com.aivideoeditor.timeline.DefaultTimelineEngine
 import com.aivideoeditor.timeline.Project
+import com.aivideoeditor.timeline.TimelineEvent
 import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * Step 11 AI tab: provider settings (presets + Custom API, key
- * encrypted on phone), staged agent flow
- * Analyze -> Plan -> Propose -> Validate -> Apply -> Review,
- * plan preview with Apply/Reject, critic issues, offline test mode.
- * Chat/AI Activity polish is step 12.
+ * Step 11 AI tab + step 12: chat, plan card with per-action
+ * include/exclude, Accept/Reject, visibility modes
+ * (step-by-step with Pause/Stop, automatic, direct result),
+ * AI Activity feed, round history with snapshot undo/redo and
+ * before/after compare. Provider settings and offline mode from
+ * step 11 keep working.
  */
+
+/** Mutable runner state for step-by-step applying (Handler-driven). */
+private class StepState {
+    var queue: List<AgentAction> = emptyList()
+    var index: Int = 0
+    var roundId: String = ""
+    var beforeJson: String = ""
+    var instruction: String = ""
+    var paused: Boolean = false
+    var stopped: Boolean = false
+    var project: Project? = null
+    val events: MutableList<TimelineEvent> = mutableListOf()
+}
 @Composable
 fun AiScreen() {
     val context = LocalContext.current
@@ -64,6 +84,8 @@ fun AiScreen() {
     val engine = remember { DefaultTimelineEngine() }
     val executor = remember { Executors.newSingleThreadExecutor() }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val activityStore = remember { AiActivityStore(context) }
+    val stepState = remember { StepState() }
 
     var project by remember { mutableStateOf<Project?>(null) }
     var status by remember { mutableStateOf("Project লোড হচ্ছে…") }
@@ -103,6 +125,18 @@ fun AiScreen() {
     var showConsent by remember { mutableStateOf(false) }
     var applied by remember { mutableStateOf(false) }
 
+    // Step 12 state.
+    var chat by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
+    var activity by remember { mutableStateOf<List<ActivityEntry>>(emptyList()) }
+    var rounds by remember { mutableStateOf<List<RoundRecord>>(emptyList()) }
+    var excluded by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var visibilityMode by remember { mutableStateOf(AiVisibilityMode.STEP_BY_STEP) }
+    var running by remember { mutableStateOf(false) }
+    var pausedUi by remember { mutableStateOf(false) }
+    var progressText by remember { mutableStateOf("") }
+    var compareText by remember { mutableStateOf("") }
+    var lastBeforeJson by remember { mutableStateOf<String?>(null) }
+
     fun config(): AiProviderConfig = AiProviderConfig(
         id = providerId,
         displayName = providerName.ifBlank { providerId },
@@ -125,6 +159,11 @@ fun AiScreen() {
     LaunchedEffect(Unit) {
         repository.loadLatest { loaded, _ ->
             project = loaded
+            if (loaded != null) {
+                chat = activityStore.loadChat(loaded.id)
+                activity = activityStore.loadActivity(loaded.id)
+                rounds = activityStore.loadRounds(loaded.id)
+            }
             status = if (loaded != null) {
                 "Project: ${loaded.name}, ${loaded.durationMs / 1000} সেকেন্ড। নির্দেশ লিখে Plan বানাও।"
             } else {
@@ -133,11 +172,201 @@ fun AiScreen() {
         }
     }
 
+    fun addChat(role: String, text: String) {
+        val current = project ?: return
+        chat = chat + ChatMessage(role, text, System.currentTimeMillis())
+        activityStore.saveChat(current.id, chat)
+    }
+
+    fun addActivity(entries: List<ActivityEntry>) {
+        val current = project ?: return
+        if (entries.isEmpty()) return
+        activity = activity + entries
+        activityStore.saveActivity(current.id, activity)
+    }
+
+    fun recordRound(roundId: String, instr: String, beforeJson: String, after: Project, events: List<TimelineEvent>, note: String) {
+        val record = RoundRecord(
+            roundId = roundId,
+            instruction = instr,
+            summary = note,
+            beforeJson = beforeJson,
+            afterJson = ProjectJson.encode(after),
+            eventCount = events.size,
+            atEpochMs = System.currentTimeMillis(),
+        )
+        rounds = rounds + record
+        activityStore.saveRounds(after.id, rounds)
+        repository.recordHistory(after.id, roundId, events.map { AiActivityStore.eventJson(it) })
+        lastBeforeJson = beforeJson
+        runCatching {
+            compareText = ActivitySummary.diffSummary(ProjectJson.decode(beforeJson), after)
+        }
+        addChat("system", note)
+    }
+
+    fun noteEvents(events: List<TimelineEvent>) {
+        addActivity(events.map { AiActivityStore.entryFor(it) })
+        val last = events.lastOrNull { it.clipId != null }
+        if (last != null) {
+            AiSharedState.lastChangedClipId = last.clipId
+            AiSharedState.playheadMs = (last.after ?: last.before)?.startMs ?: 0L
+        }
+    }
+
+    fun finishStepRound(note: String) {
+        val after = stepState.project ?: project ?: return
+        running = false
+        pausedUi = false
+        progressText = ""
+        applied = stepState.events.isNotEmpty()
+        stage = "Review"
+        status = note
+        recordRound(
+            stepState.roundId, stepState.instruction, stepState.beforeJson,
+            after, stepState.events.toList(), note,
+        )
+    }
+
+    fun stepNext() {
+        if (stepState.stopped) {
+            finishStepRound(
+                "থামানো হয়েছে: ${stepState.index}/${stepState.queue.size}টি কাজ প্রয়োগ হয়েছে, " +
+                    "বাকিগুলো বাতিল। Undo round দিয়ে ফেরত নেওয়া যাবে।",
+            )
+            return
+        }
+        if (stepState.paused) return
+        if (stepState.index >= stepState.queue.size) {
+            finishStepRound(
+                "AI edit শেষ (${stepState.events.size}টি বদল)। Timeline/Preview-তে দেখো; " +
+                    "পছন্দ না হলে Undo round করো।",
+            )
+            return
+        }
+        val current = stepState.project ?: project ?: return
+        val action = stepState.queue[stepState.index]
+        val command = action.command
+        if (command == null) {
+            stepState.index++
+            stepNext()
+            return
+        }
+        when (val result = engine.apply(current, command, stepState.roundId)) {
+            is CommandResult.Applied -> {
+                stepState.project = result.project
+                project = result.project
+                repository.save(result.project)
+                stepState.events += result.events
+                noteEvents(result.events)
+                stepState.index++
+                progressText = "কাজ ${stepState.index}/${stepState.queue.size}: ${action.description}"
+                status = progressText
+                mainHandler.postDelayed({ stepNext() }, 900L)
+            }
+            is CommandResult.Rejected -> {
+                finishStepRound(
+                    "মাঝপথে বাতিল: " + result.errors.joinToString { it.message } +
+                        " আগের ${stepState.index}টি কাজ রয়ে গেছে; Undo round দিয়ে ফেরত নাও।",
+                )
+            }
+        }
+    }
+
+    /** Accept: validate the included actions as one round first. */
+    fun acceptPlan() {
+        val current = project ?: return
+        val currentPlan = plan ?: return
+        val included = currentPlan.actions.filterIndexed { index, action ->
+            index !in excluded && action.command != null
+        }
+        val cancelled = currentPlan.actions.filterIndexed { index, _ -> index in excluded }
+        if (included.isEmpty()) {
+            status = "কোনো কাজ বাছাই করা নেই।"
+            return
+        }
+        val commands = included.mapNotNull { it.command }
+        val roundId = "ai-${System.currentTimeMillis()}"
+        // Dry-run on a fresh engine: invalid rounds apply nothing.
+        val dryRun = DefaultTimelineEngine().applyRound(current, commands, roundId)
+        if (dryRun is CommandResult.Rejected) {
+            status = "Plan বাতিল, কিছুই বদলায়নি: " + dryRun.errors.joinToString { it.message }
+            addActivity(
+                listOf(
+                    ActivityEntry(
+                        roundId, "REJECTED: " + dryRun.errors.joinToString { it.message },
+                        null, "REJECTED", System.currentTimeMillis(),
+                    ),
+                ),
+            )
+            addChat("system", status)
+            return
+        }
+        if (cancelled.isNotEmpty()) {
+            addActivity(
+                cancelled.map {
+                    ActivityEntry(
+                        roundId, "CANCELLED (তুমি বাদ দিয়েছ): ${it.description}",
+                        null, "CANCELLED", System.currentTimeMillis(),
+                    )
+                },
+            )
+        }
+        val beforeJson = ProjectJson.encode(current)
+        stage = "Apply"
+        if (visibilityMode == AiVisibilityMode.STEP_BY_STEP) {
+            stepState.queue = included
+            stepState.index = 0
+            stepState.roundId = roundId
+            stepState.beforeJson = beforeJson
+            stepState.instruction = instruction
+            stepState.paused = false
+            stepState.stopped = false
+            stepState.project = current
+            stepState.events.clear()
+            running = true
+            pausedUi = false
+            status = "একটা একটা করে প্রয়োগ হচ্ছে… Pause/Stop করা যাবে।"
+            stepNext()
+        } else {
+            when (val result = engine.applyRound(current, commands, roundId)) {
+                is CommandResult.Applied -> {
+                    project = result.project
+                    applied = true
+                    stage = "Review"
+                    repository.save(result.project)
+                    noteEvents(result.events)
+                    val note = "AI edit প্রয়োগ হয়েছে (${result.events.size}টি বদল)। " +
+                        "Preview-তে দেখো; পছন্দ না হলে Undo round করো।"
+                    status = note
+                    recordRound(roundId, instruction, beforeJson, result.project, result.events, note)
+                }
+                is CommandResult.Rejected -> {
+                    status = "Plan বাতিল, কিছুই বদলায়নি: " +
+                        result.errors.joinToString { it.message }
+                }
+            }
+        }
+    }
+
+    fun restoreSnapshot(json: String, note: String) {
+        val restored = runCatching { ProjectJson.decode(json) }.getOrNull()
+        if (restored == null) {
+            status = "Snapshot পড়া যায়নি।"
+            return
+        }
+        project = restored
+        repository.save(restored)
+        status = note
+        addChat("system", note)
+    }
+
     fun finishPlan(newPlan: AgentPlan, raw: String, extraIssues: List<String>) {
         val current = project ?: return
         plan = newPlan
         planRaw = raw
         applied = false
+        excluded = emptySet()
         stage = "Validate"
         criticIssues = RuleCritic.review(newPlan, current, stylePack) + extraIssues
         status = when {
@@ -148,6 +377,15 @@ fun AiScreen() {
             else -> "Plan তৈরি (${newPlan.stage})। যাচাই করে Apply বা Reject করো।"
         }
         busy = false
+        addChat(
+            "ai",
+            "Plan (${newPlan.stage}): ${newPlan.summary}" +
+                if (newPlan.questions.isNotEmpty()) {
+                    "\nপ্রশ্ন: " + newPlan.questions.joinToString("; ")
+                } else {
+                    ""
+                },
+        )
     }
 
     fun makePlan() {
@@ -158,6 +396,7 @@ fun AiScreen() {
         }
         busy = true
         stage = "Plan"
+        addChat("user", instruction)
         val (silence, shots) = loadSilence(current)
         if (offline) {
             val offlinePlan = FakePlanner.plan(instruction, current, silence)
@@ -242,10 +481,27 @@ fun AiScreen() {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("AI Agent (ধাপ ১১)", style = MaterialTheme.typography.titleMedium)
+        Text("AI Agent (ধাপ ১২: Chat + Activity)", style = MaterialTheme.typography.titleMedium)
         Text("ধাপ: Analyze → Plan → Propose → Validate → Apply → Review", style = MaterialTheme.typography.bodySmall)
         Text("এখন: $stage", style = MaterialTheme.typography.bodySmall)
         Text(status, style = MaterialTheme.typography.bodyMedium)
+
+        Text("Chat (ধাপ ১২)", style = MaterialTheme.typography.titleSmall)
+        if (chat.isEmpty()) {
+            Text(
+                "নিচে নির্দেশ লিখে পাঠাও। AI plan বানালে এখানে দেখা যাবে; " +
+                    "প্রতিটা কাজ বাদ দেওয়া, Accept/Reject, Pause/Stop করা যাবে।",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        for (message in chat.takeLast(20)) {
+            val label = when (message.role) {
+                "user" -> "তুমি"
+                "ai" -> "AI"
+                else -> "System"
+            }
+            Text("$label: ${message.text}", style = MaterialTheme.typography.bodyMedium)
+        }
 
         Text("Provider", style = MaterialTheme.typography.titleSmall)
         Row(
@@ -367,27 +623,44 @@ fun AiScreen() {
         }
         OutlinedTextField(
             value = instruction, onValueChange = { instruction = it },
-            label = { Text("নির্দেশ (যেমন: নীরব অংশ কাটো)") },
+            label = { Text("Chat-এ নির্দেশ লেখো (যেমন: নীরব অংশ কাটো)") },
             modifier = Modifier.fillMaxWidth(),
         )
         Button(
             enabled = !busy && project != null,
             onClick = { if (offline) makePlan() else showConsent = true },
-        ) { Text(if (busy) "কাজ চলছে…" else "Plan বানাও") }
+        ) { Text(if (busy) "কাজ চলছে…" else "পাঠাও / Plan বানাও") }
 
         plan?.let { currentPlan ->
-            Text("Plan (${currentPlan.stage}): ${currentPlan.summary}", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Plan card (${currentPlan.stage}): ${currentPlan.summary}",
+                style = MaterialTheme.typography.titleSmall,
+            )
             for (question in currentPlan.questions) {
                 Text("প্রশ্ন: $question", style = MaterialTheme.typography.bodyMedium)
             }
-            for (action in currentPlan.actions) {
+            Text(
+                "যে কাজটা চাও না, তার tick তুলে দাও—বাকিগুলো আবার যাচাই হয়ে প্রয়োগ হবে।",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            currentPlan.actions.forEachIndexed { index, action ->
                 val confidence = action.confidence?.let { " (${(it * 100).toInt()}%)" } ?: ""
-                Text(
-                    "• ${action.description}$confidence" +
-                        (action.reason?.let { "\n  কারণ: $it" } ?: "") +
-                        (action.parseError?.let { "\n  ভুল: $it" } ?: ""),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Checkbox(
+                        checked = index !in excluded,
+                        enabled = !running && action.command != null,
+                        onCheckedChange = { checked ->
+                            excluded = if (checked) excluded - index else excluded + index
+                        },
+                    )
+                    Text(
+                        "${action.description}$confidence" +
+                            (action.reason?.let { "\nকারণ: $it" } ?: "") +
+                            (action.parseError?.let { "\nভুল: $it" } ?: ""),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
             if (criticIssues.isNotEmpty()) {
                 Text("Critic / যাচাই:", style = MaterialTheme.typography.titleSmall)
@@ -395,49 +668,124 @@ fun AiScreen() {
                     Text("⚠ $issue", style = MaterialTheme.typography.bodyMedium)
                 }
             }
+            Text("কীভাবে প্রয়োগ হবে:", style = MaterialTheme.typography.titleSmall)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                FilterChip(
+                    selected = visibilityMode == AiVisibilityMode.STEP_BY_STEP,
+                    onClick = { visibilityMode = AiVisibilityMode.STEP_BY_STEP },
+                    label = { Text("একটা একটা করে") },
+                )
+                FilterChip(
+                    selected = visibilityMode == AiVisibilityMode.AUTOMATIC,
+                    onClick = { visibilityMode = AiVisibilityMode.AUTOMATIC },
+                    label = { Text("একসঙ্গে (Automatic)") },
+                )
+                FilterChip(
+                    selected = visibilityMode == AiVisibilityMode.DIRECT_RESULT,
+                    onClick = { visibilityMode = AiVisibilityMode.DIRECT_RESULT },
+                    label = { Text("সরাসরি ফল") },
+                )
+            }
+            if (progressText.isNotBlank()) {
+                Text(progressText, style = MaterialTheme.typography.bodyMedium)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    enabled = !applied && currentPlan.commands.isNotEmpty() && currentPlan.parseErrors.isEmpty(),
+                    enabled = !running && !applied &&
+                        currentPlan.actions.any { it.command != null } &&
+                        currentPlan.parseErrors.isEmpty(),
+                    onClick = { acceptPlan() },
+                ) { Text("Accept") }
+                OutlinedButton(
+                    enabled = !running,
                     onClick = {
-                        val current = project ?: return@Button
-                        stage = "Apply"
-                        when (val result = engine.applyRound(
-                            current, currentPlan.commands,
-                            "ai-${System.currentTimeMillis()}",
-                        )) {
-                            is CommandResult.Applied -> {
-                                project = result.project
-                                applied = true
-                                stage = "Review"
-                                repository.save(result.project)
-                                status = "AI edit প্রয়োগ হয়েছে (${result.events.size}টি বদল)। " +
-                                    "Preview-তে দেখো; পছন্দ না হলে Undo করো।"
-                            }
-                            is CommandResult.Rejected -> {
-                                status = "Plan বাতিল, কিছুই বদলায়নি: " +
-                                    result.errors.joinToString { it.message }
-                            }
-                        }
+                        plan = null
+                        criticIssues = emptyList()
+                        stage = "Analyze"
+                        status = "Plan বাতিল করা হয়েছে।"
+                        addChat("system", status)
                     },
-                ) { Text("Apply") }
-                OutlinedButton(onClick = {
-                    plan = null
-                    criticIssues = emptyList()
-                    stage = "Analyze"
-                    status = "Plan বাতিল করা হয়েছে।"
-                }) { Text("Reject") }
-                if (applied) {
+                ) { Text("Reject") }
+                if (running) {
                     OutlinedButton(onClick = {
-                        val current = project ?: return@OutlinedButton
-                        val undone = engine.undo(current)
-                        if (undone != null) {
-                            project = undone
-                            applied = false
-                            repository.save(undone)
-                            status = "AI edit একবারে ফেরত নেওয়া হয়েছে।"
+                        if (pausedUi) {
+                            stepState.paused = false
+                            pausedUi = false
+                            status = "আবার চলছে…"
+                            stepNext()
+                        } else {
+                            stepState.paused = true
+                            pausedUi = true
+                            status = "থামিয়ে রাখা হয়েছে (Pause)। Resume বা Stop করো।"
                         }
-                    }) { Text("Undo") }
+                    }) { Text(if (pausedUi) "Resume" else "Pause") }
+                    OutlinedButton(onClick = {
+                        stepState.stopped = true
+                        if (pausedUi) {
+                            stepState.paused = false
+                            pausedUi = false
+                            stepNext()
+                        } else {
+                            status = "থামানো হচ্ছে…"
+                        }
+                    }) { Text("Stop") }
                 }
+            }
+        }
+
+        if (compareText.isNotBlank()) {
+            Text("আগে / পরে তুলনা:", style = MaterialTheme.typography.titleSmall)
+            Text(compareText, style = MaterialTheme.typography.bodyMedium)
+            OutlinedButton(
+                enabled = lastBeforeJson != null,
+                onClick = {
+                    AiSharedState.compareBeforeJson = lastBeforeJson
+                    AiSharedState.compareLabel = "শেষ AI round"
+                    status = "Preview tab-এ যাও: সেখানে \"আগে\" / \"পরে\" বোতামে দুটোই দেখা যাবে।"
+                },
+            ) { Text("Preview-তে আগে/পরে দেখো") }
+        }
+
+        Text("AI Activity (কী কী বদলেছে)", style = MaterialTheme.typography.titleSmall)
+        if (activity.isEmpty()) {
+            Text("এখনো কোনো AI বদল হয়নি।", style = MaterialTheme.typography.bodySmall)
+        }
+        for (entry in activity.takeLast(30).reversed()) {
+            Text("• ${entry.summary}", style = MaterialTheme.typography.bodySmall)
+        }
+
+        Text("History (AI round)", style = MaterialTheme.typography.titleSmall)
+        if (rounds.isEmpty()) {
+            Text("এখনো কোনো round নেই।", style = MaterialTheme.typography.bodySmall)
+        }
+        for (round in rounds.takeLast(10).reversed()) {
+            Text(
+                "• ${round.instruction.ifBlank { round.summary }} " +
+                    "(${round.eventCount}টি বদল)",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    restoreSnapshot(round.beforeJson, "Round ফেরত নেওয়া হয়েছে (Undo round)।")
+                }) { Text("Undo round") }
+                OutlinedButton(onClick = {
+                    restoreSnapshot(round.afterJson, "Round আবার প্রয়োগ করা হয়েছে (Redo)।")
+                }) { Text("Redo") }
+                OutlinedButton(onClick = {
+                    AiSharedState.compareBeforeJson = round.beforeJson
+                    AiSharedState.compareLabel = round.instruction
+                    lastBeforeJson = round.beforeJson
+                    runCatching {
+                        compareText = ActivitySummary.diffSummary(
+                            ProjectJson.decode(round.beforeJson),
+                            ProjectJson.decode(round.afterJson),
+                        )
+                    }
+                    status = "Preview tab-এ \"আগে\" / \"পরে\" বোতামে তুলনা দেখো।"
+                }) { Text("তুলনা") }
             }
         }
     }

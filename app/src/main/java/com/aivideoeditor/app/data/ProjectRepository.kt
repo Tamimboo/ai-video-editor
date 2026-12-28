@@ -78,6 +78,24 @@ class ProjectRepository(context: Context) {
         }
     }
 
+    /** Step 12: mirror AI round events into the Room history table. */
+    fun recordHistory(projectId: String, roundId: String?, eventJsonList: List<String>) {
+        io.execute {
+            val now = System.currentTimeMillis()
+            eventJsonList.forEachIndexed { index, json ->
+                dao.insertHistory(
+                    HistoryEntity(
+                        id = "$projectId-$now-$index",
+                        projectId = projectId,
+                        roundId = roundId,
+                        eventJson = json,
+                        createdAtEpochMs = now,
+                    ),
+                )
+            }
+        }
+    }
+
     fun deleteProject(projectId: String, onDone: () -> Unit) {
         io.execute {
             dao.deleteMediaForProject(projectId)
