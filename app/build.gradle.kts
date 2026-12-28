@@ -14,6 +14,11 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        // Step 10: sherpa-onnx AAR ships native libs; keep the APK
+        // to the two ARM ABIs our phones use.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     signingConfigs {
@@ -53,6 +58,10 @@ android {
 }
 
 dependencies {
+    // Step 10: sherpa-onnx v2.0.4 (Apache 2.0). The AAR is fetched
+    // and SHA-256-verified at build time into app/libs (see below);
+    // never committed to the repo.
+    implementation(files("libs/sherpa-onnx-static-link-onnxruntime-2.0.4.aar"))
     implementation(project(":core-timeline"))
     implementation(project(":media"))
     implementation(project(":analysis"))
@@ -75,4 +84,36 @@ dependencies {
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
+}
+
+// Step 10: fetch the sherpa-onnx AAR once per checkout and verify
+// its SHA-256 against the digest published on the GitHub release
+// (k2-fsa/sherpa-onnx v2.0.4, verified 2026-12-28). The AAR is a
+// build input only; it is gitignored and never committed.
+val sherpaAar = file("libs/sherpa-onnx-static-link-onnxruntime-2.0.4.aar")
+val sherpaSha256 = "0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087"
+fun sha256Of(target: java.io.File): String {
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    target.inputStream().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            digest.update(buffer, 0, read)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+if (!sherpaAar.exists() || sha256Of(sherpaAar) != sherpaSha256) {
+    sherpaAar.parentFile.mkdirs()
+    val url = java.net.URI(
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/" +
+            "v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar",
+    ).toURL()
+    url.openStream().use { input ->
+        sherpaAar.outputStream().use { output -> input.copyTo(output) }
+    }
+    check(sha256Of(sherpaAar) == sherpaSha256) {
+        "sherpa-onnx AAR checksum mismatch; refusing to build"
+    }
 }

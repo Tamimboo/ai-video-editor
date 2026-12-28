@@ -159,6 +159,17 @@ class DefaultTimelineEngine(
                 }
             }
 
+            is SetCaptionText -> {
+                requireClip(project, command.clipId, command.actor, errors)
+                if (command.text.isBlank()) {
+                    errors += err(
+                        ValidationErrorCode.INVALID_TIME_RANGE,
+                        "caption text must not be blank",
+                        command.clipId,
+                    )
+                }
+            }
+
             is SetLocked -> {
                 // Only the user locks/unlocks; AI cannot unlock its way in.
                 val clip = project.clipById(command.clipId)
@@ -303,6 +314,13 @@ class DefaultTimelineEngine(
                 val changed = clip.copy(audio = command.audio)
                 replaceClip(project, clip.id, changed) to
                     listOf(event(TimelineEventType.AUDIO_CHANGED, clip, changed, command, roundId))
+            }
+
+            is SetCaptionText -> {
+                val clip = project.clipById(command.clipId)!!
+                val changed = clip.copy(text = command.text)
+                replaceClip(project, clip.id, changed) to
+                    listOf(event(TimelineEventType.CAPTION_EDITED, clip, changed, command, roundId))
             }
 
             is SetLocked -> {

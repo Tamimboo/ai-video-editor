@@ -18,6 +18,7 @@ enum class TimelineEventType {
     LOCK_CHANGED,
     TRANSFORM_CHANGED,
     AUDIO_CHANGED,
+    CAPTION_EDITED,
     ROUND_STARTED,
     ROUND_FINISHED,
 }

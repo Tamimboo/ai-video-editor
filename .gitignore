@@ -14,3 +14,6 @@ local.properties
 *.keystore
 keystore.properties
 google-services.json
+
+# Step 10: sherpa-onnx AAR is fetched at build time, never committed
+app/libs/

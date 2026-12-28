@@ -165,7 +165,7 @@
 - Warm/Cool-এর temperature অংশ preview/export-এ এখনো
   প্রয়োগ হয় না, শুধু saturation অংশ হয়।
 
-## ধাপ ৯ — চলছে
+## ধাপ ৯ — সম্পন্ন (PR #10 merge হয়েছে)
 - Timeline screen-এ শব্দের কাজ: বাছাই করা clip-এর volume slider
   (০–১৫০%), fade in/out বেছে নেওয়া (০/০.৫/১/২ সেকেন্ড),
   ducking চালু/বন্ধ। সব বদল `SetAudio` command দিয়ে, autosave
@@ -200,3 +200,35 @@
   ducking-এ কথা পরিষ্কার থাকা, export-এ শব্দের বদল ঠিক আসা।
 - Music/voice clip-এর মাঝে ফাঁক থাকলে preview sync আনুমানিক
   (playlist পরপর চলে); export-এ sequence-ও পরপর বসে।
+
+## ধাপ ১০ — চলছে
+- নতুন **Subtitle** tab (আগের Bangla ASR spike screen-এর জায়গায়):
+  প্রথম video clip বিশ্লেষণ করে নীরব অংশ, কথার অংশ ও shot
+  বদলের সম্ভাব্য সময় বের করে (Footage Index JSON ফাইলে save হয়)।
+  শব্দ পড়া MediaExtractor+MediaCodec দিয়ে, shot histogram
+  MediaMetadataRetriever-এর frame থেকে; সব ফোনেই, cloud নয়।
+- "নীরব অংশ কাটো": নিশ্চিত করার পর CutRange command-এ এক
+  atomic round-এ কাটে, এক Undo-তে ফেরত আসে। আসল ফাইল বদলায় না।
+- বাংলা model download: SayedShaun/bangla-zipformer-onnx int8
+  (প্রায় 74 MB, CC BY-SA 4.0, কৃতিত্বসহ), pinned revision থেকে,
+  সম্মতির পর, checksum (SHA-256) যাচাইসহ। Model repo/APK-তে নেই।
+  tokens.txt-এর প্রকাশিত SHA-256 নেই, তাই আকার যাচাই ও হিসাব
+  করা hash save হয়—সৎভাবে screen/কোডে লেখা আছে।
+- ASR: sherpa-onnx v2.0.4 (Apache 2.0) AAR build-এর সময়
+  download ও SHA-256 যাচাই হয়ে যুক্ত হয় (repo-তে commit হয় না),
+  abiFilters arm64-v8a + armeabi-v7a। শব্দ নীরব জায়গায় কেটে
+  সর্বোচ্চ 18 সেকেন্ডের chunk-এ চলে, ফল AddCaptions command-এ
+  SUBTITLE track-এ বসে। Preview-তে subtitle দেখা যায়।
+- Subtitle ঠিক করা: তালিকা থেকে tap করে লেখা বদলানো
+  (`SetCaptionText` additive command + `CAPTION_EDITED` event,
+  চুক্তিতে নোট আছে) ও মোছা যায়।
+- নতুন permission: INTERNET (শুধু model download-এর জন্য)।
+
+পরীক্ষিত:
+- Cloud CI-তে test ও APK build (PR-এর CI ফল দেখো)।
+  Silence/shot/chunk/FootageIndex JSON-এর unit test যোগ হয়েছে।
+
+অপরীক্ষিত:
+- Oppo A95-এ বিশ্লেষণ, model download, ASR-এর গতি/নির্ভুলতা
+  (desktop WER প্রায় 14.4%, ফোনে অজানা), 4 GB ফোনে RAM।
+- Export-এ subtitle এখনো আসে না (preview-তে দেখা যায়)।
