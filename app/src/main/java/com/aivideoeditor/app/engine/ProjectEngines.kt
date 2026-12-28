@@ -35,7 +35,10 @@ import com.aivideoeditor.timeline.ExportProgress
 import com.aivideoeditor.timeline.ExportSettings
 import com.aivideoeditor.timeline.PreviewEngine
 import com.aivideoeditor.timeline.RenderPlan
+import com.aivideoeditor.timeline.Mg2
 import com.aivideoeditor.timeline.MgEvaluator
+import com.aivideoeditor.timeline.MgLottieLayer
+import com.aivideoeditor.timeline.starPoints
 import com.aivideoeditor.timeline.MgSceneJson
 import com.aivideoeditor.timeline.MgShapeLayer
 import com.aivideoeditor.timeline.MgTextLayer
@@ -351,9 +354,10 @@ class TransformerExportEngine(
             onError("Project-এ কোনো video clip নেই")
             return
         }
-        // Step 13: MG/text overlays are burned in as static bitmaps.
-        // Video items are split at overlay boundaries so a 3s title
-        // does not cover the whole clip. Animated MG export: step 15.
+        // Step 15: MG animation is burned in stepped every 100 ms
+        // (video split at those points, scene evaluated per piece),
+        // so fade/slide/keyframe/shape/chart match preview closely.
+        // Very long overlays use a larger step to cap piece count.
         val overlaySegments = plan.layers
             .filter {
                 (it.type == TrackType.OVERLAY || it.type == TrackType.SUBTITLE) && !it.hidden
@@ -371,6 +375,30 @@ class TransformerExportEngine(
                 }
                 if (overlay.endMs in segment.startMs + 1 until segment.endMs) {
                     boundaries += overlay.endMs
+                }
+                if (overlay.mgSceneJson != null) {
+                    val overlayMs = overlay.endMs - overlay.startMs
+                    val stepMs = maxOf(100L, overlayMs / 600L)
+                    var at = overlay.startMs + stepMs
+                    while (at < overlay.endMs) {
+                        if (at in segment.startMs + 1 until segment.endMs) {
+                            boundaries += at
+                        }
+                        at += stepMs
+                    }
+                }
+            }
+            // Step 15: shake/grain export also steps (100 ms).
+            if (segment.effects.any {
+                    it.type == EffectPresets.SHAKE || it.type == EffectPresets.GRAIN
+                }
+            ) {
+                val segMs = segment.endMs - segment.startMs
+                val stepMs = maxOf(100L, segMs / 300L)
+                var at = segment.startMs + stepMs
+                while (at < segment.endMs) {
+                    boundaries += at
+                    at += stepMs
                 }
             }
             // Step 14: split at transition steps (4) and Ken Burns
@@ -443,7 +471,17 @@ class TransformerExportEngine(
                 val transitionState = TransitionMath.stateAt(
                     segment.transitionIn, pieceMidMs - segment.startMs,
                 )
-                val totalScale = effectState.scale * transitionState.scale
+                // Shake export approximation: stepped scale pulse
+                // (true offset needs a translation effect).
+                val shakePulse = if (segment.effects.any {
+                        it.type == EffectPresets.SHAKE
+                    }
+                ) {
+                    1.0 + kotlin.math.abs(effectState.offsetXFraction) * 1.5
+                } else {
+                    1.0
+                }
+                val totalScale = effectState.scale * transitionState.scale * shakePulse
                 if (totalScale != 1.0) {
                     videoEffects += ScaleAndRotateTransformation.Builder()
                         .setScale(totalScale.toFloat(), totalScale.toFloat())
@@ -455,6 +493,7 @@ class TransformerExportEngine(
                 val needsStepOverlay = transitionState.blackAlpha > 0.01 ||
                     transitionState.coverLeftFraction > 0.01 ||
                     effectState.vignetteStrength > 0.01 ||
+                    effectState.grainAmount > 0.01 ||
                     segment.transitionIn?.type == TransitionPresets.SLIDE &&
                     pieceStart < segment.startMs + (segment.transitionIn?.durationMs ?: 0L)
                 if (activeOverlays.isNotEmpty() || needsStepOverlay) {
@@ -462,6 +501,7 @@ class TransformerExportEngine(
                         activeOverlays,
                         settings.widthPx.coerceAtLeast(2),
                         settings.heightPx.coerceAtLeast(2),
+                        atMs = pieceMidMs,
                     )
                     if (needsStepOverlay) {
                         drawStepOverlay(bitmap, segment, pieceMidMs)
@@ -608,17 +648,37 @@ class TransformerExportEngine(
             canvas.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), paint)
             paint.shader = null
         }
+        if (effectState.grainAmount > 0.01) {
+            // Deterministic stepped film grain (seeded by piece time).
+            val random = kotlin.random.Random(pieceMidMs / 100L)
+            val dots = (effectState.grainAmount * 900).toInt()
+            repeat(dots) {
+                val shade = random.nextInt(256)
+                paint.color = android.graphics.Color.argb(
+                    (effectState.grainAmount * 90).toInt().coerceIn(0, 255),
+                    shade, shade, shade,
+                )
+                canvas.drawRect(
+                    random.nextFloat() * bitmap.width,
+                    random.nextFloat() * bitmap.height,
+                    random.nextFloat() * bitmap.width + 2f,
+                    random.nextFloat() * bitmap.height + 2f,
+                    paint,
+                )
+            }
+        }
     }
 
     /**
-     * Draws active MG scenes (at their fully-visible moment) and
-     * plain text/sticker/subtitle segments onto one transparent
-     * full-frame bitmap for static export burn-in.
+     * Draws active MG scenes evaluated at [atMs] (step 15 stepped
+     * animation, 100 ms pieces) and plain text/sticker/subtitle
+     * segments onto one transparent full-frame bitmap.
      */
     private fun drawOverlayBitmap(
         overlays: List<RenderSegment>,
         widthPx: Int,
         heightPx: Int,
+        atMs: Long = 0L,
     ): Bitmap {
         val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -648,22 +708,108 @@ class TransformerExportEngine(
                 continue
             }
             val (scene, _) = decoded
-            // Fully-visible moment: middle of the scene.
-            val states = MgEvaluator.evaluate(scene, scene.durationMs / 2)
+            val localMs = (atMs - segment.startMs).coerceIn(0L, scene.durationMs)
+            val states = MgEvaluator.evaluate(scene, localMs)
+            val (camScale, camX, camY) = Mg2.cameraAt(scene, localMs)
+            canvas.save()
+            if (scene.maskKind == "circle") {
+                val path = android.graphics.Path()
+                path.addOval(
+                    RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat()),
+                    android.graphics.Path.Direction.CW,
+                )
+                canvas.clipPath(path)
+            } else if (scene.maskKind == "rect") {
+                val path = android.graphics.Path()
+                path.addRoundRect(
+                    RectF(0f, 0f, widthPx.toFloat(), heightPx.toFloat()),
+                    48f, 48f, android.graphics.Path.Direction.CW,
+                )
+                canvas.clipPath(path)
+            }
+            canvas.translate((camX * widthPx).toFloat(), (camY * heightPx).toFloat())
+            canvas.scale(
+                camScale.toFloat(), camScale.toFloat(),
+                widthPx / 2f, heightPx / 2f,
+            )
             for (state in states) {
                 if (state.opacity <= 0.01) continue
                 when (val layer = state.layer) {
                     is MgShapeLayer -> {
                         paint.color = layer.colorArgb.toInt()
                         paint.alpha = (state.opacity * 255).toInt().coerceIn(0, 255)
+                        val w = (layer.widthFraction * widthPx * state.scale).toFloat()
+                        val h = (layer.heightFraction * heightPx * state.scale *
+                            state.grow).toFloat()
+                        val left = ((layer.xFraction + state.offsetXFraction) *
+                            widthPx).toFloat()
+                        val top = ((layer.yFraction + state.offsetYFraction) *
+                            heightPx).toFloat() +
+                            (layer.heightFraction * heightPx * (1.0 - state.grow)).toFloat()
+                        canvas.save()
+                        canvas.rotate(
+                            state.rotationDegrees.toFloat(),
+                            left + w / 2, top + h / 2,
+                        )
+                        when (layer.shape) {
+                            "circle" -> canvas.drawOval(
+                                RectF(left, top, left + w, top + h), paint,
+                            )
+                            "line" -> canvas.drawRect(
+                                left, top + h * 0.4f, left + w, top + h * 0.6f, paint,
+                            )
+                            "triangle" -> {
+                                val path = android.graphics.Path()
+                                path.moveTo(left + w / 2, top)
+                                path.lineTo(left + w, top + h)
+                                path.lineTo(left, top + h)
+                                path.close()
+                                canvas.drawPath(path, paint)
+                            }
+                            "star" -> {
+                                val path = android.graphics.Path()
+                                starPoints().forEachIndexed { index, point ->
+                                    val px = left + (point.first * w).toFloat()
+                                    val py = top + (point.second * h).toFloat()
+                                    if (index == 0) {
+                                        path.moveTo(px, py)
+                                    } else {
+                                        path.lineTo(px, py)
+                                    }
+                                }
+                                path.close()
+                                canvas.drawPath(path, paint)
+                            }
+                            else -> canvas.drawRoundRect(
+                                RectF(left, top, left + w, top + h),
+                                (h * layer.cornerFraction).toFloat(),
+                                (h * layer.cornerFraction).toFloat(),
+                                paint,
+                            )
+                        }
+                        canvas.restore()
+                        paint.alpha = 255
+                    }
+                    is MgLottieLayer -> {
+                        // Honest placeholder, same as preview.
+                        paint.textSize = heightPx * 0.035f
+                        paint.textAlign = Paint.Align.LEFT
+                        paint.color = 0x73000000
+                        paint.alpha = (state.opacity * 255).toInt().coerceIn(0, 255)
+                        val left = (layer.xFraction * widthPx).toFloat()
+                        val top = (layer.yFraction * heightPx).toFloat()
                         canvas.drawRoundRect(
                             RectF(
-                                ((layer.xFraction + state.offsetXFraction) * widthPx).toFloat(),
-                                ((layer.yFraction + state.offsetYFraction) * heightPx).toFloat(),
-                                ((layer.xFraction + layer.widthFraction) * widthPx).toFloat(),
-                                ((layer.yFraction + layer.heightFraction) * heightPx).toFloat(),
+                                left, top,
+                                left + (layer.widthFraction * widthPx).toFloat(),
+                                top + (layer.heightFraction * heightPx).toFloat(),
                             ),
-                            8f, 8f, paint,
+                            24f, 24f, paint,
+                        )
+                        paint.color = 0xFFFFFFFF.toInt()
+                        canvas.drawText(
+                            "Lottie: ${layer.sourceId} (render হয় না)",
+                            left + 16f, top + paint.textSize + 16f, paint,
                         )
                         paint.alpha = 255
                     }
@@ -689,12 +835,19 @@ class TransformerExportEngine(
                         )
                         paint.color = layer.colorArgb.toInt()
                         paint.alpha = (state.opacity * 255).toInt().coerceIn(0, 255)
+                        canvas.save()
+                        canvas.rotate(state.rotationDegrees.toFloat(), x, y)
+                        canvas.scale(
+                            state.scale.toFloat(), state.scale.toFloat(), x, y,
+                        )
                         canvas.drawText(layer.text, x, y, paint)
+                        canvas.restore()
                         paint.alpha = 255
                     }
                     else -> Unit
                 }
             }
+            canvas.restore()
         }
         return bitmap
     }

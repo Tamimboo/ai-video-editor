@@ -17,6 +17,10 @@ data class MgScene(
     val templateId: String,
     val durationMs: Long,
     val layers: List<MgLayer> = emptyList(),
+    /** Step 15 mask: "none" | "rect" | "circle" clip for the scene. */
+    val maskKind: String = "none",
+    /** Step 15 2.5D camera: keyframes on scale/offsetX/offsetY. */
+    val cameraKeyframes: List<MgKeyframe> = emptyList(),
 )
 
 sealed interface MgLayer {
@@ -44,6 +48,8 @@ data class MgShapeLayer(
     val yFraction: Double,
     val widthFraction: Double,
     val heightFraction: Double,
+    /** Step 15: rounded-corner radius as fraction of height. */
+    val cornerFraction: Double = 0.08,
     override val keyframes: List<MgKeyframe> = emptyList(),
 ) : MgLayer
 
@@ -67,7 +73,7 @@ data class MgLottieLayer(
     override val keyframes: List<MgKeyframe> = emptyList(),
 ) : MgLayer
 
-enum class MgEasing { LINEAR, EASE_IN, EASE_OUT, EASE_IN_OUT }
+enum class MgEasing { LINEAR, EASE_IN, EASE_OUT, EASE_IN_OUT, BOUNCE }
 
 data class MgKeyframe(
     val atMs: Long,

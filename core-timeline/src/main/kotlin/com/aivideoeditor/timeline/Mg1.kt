@@ -24,6 +24,15 @@ data class MgParams(
     /** "top" | "center" | "bottom" | "lower" */
     val position: String = "center",
     val durationMs: Long = 3_000L,
+    /** Step 15 shape template: rect|circle|line|triangle|star. */
+    val shapeKind: String = "rect",
+    /** Step 15 shape size as fraction of frame height (0.05..0.9). */
+    val shapeSizeFraction: Double = 0.28,
+    val cornerFraction: Double = 0.08,
+    /** Step 15 chart: comma numbers, e.g. "10,25,18" (user data). */
+    val chartData: String = "",
+    /** Step 15 mask: none|rect|circle. */
+    val maskKind: String = "none",
 )
 
 data class MgTemplateInfo(
@@ -45,6 +54,9 @@ object MgTemplates {
     const val AD_PROBLEM = "mg1-ad-problem"
     const val AD_SOLUTION = "mg1-ad-solution"
     const val AD_CTA = "mg1-ad-cta"
+    // Step 15 MG2/MG3 templates (original code).
+    const val SHAPE = "mg2-shape"
+    const val CHART = "mg3-bar-chart"
 
     /** Preset list shown in the Graphics panel (parameter panel below it). */
     val all: List<MgTemplateInfo> = listOf(
@@ -56,6 +68,8 @@ object MgTemplates {
         MgTemplateInfo(AD_PROBLEM, "Ad: সমস্যা (Problem)", "বিজ্ঞাপনের শুরুতে সমস্যাটা", "center", 3_000L),
         MgTemplateInfo(AD_SOLUTION, "Ad: সমাধান (Solution)", "পণ্য/সেবা কীভাবে সমাধান দেয়", "center", 3_000L),
         MgTemplateInfo(AD_CTA, "Ad: Call to Action", "শেষে বড় করে: এখনই অর্ডার করো (তোমার লেখা)", "center", 3_500L),
+        MgTemplateInfo(SHAPE, "Shape (আকৃতি)", "আয়ত/বৃত্ত/লাইন/ত্রিভুজ/তারা, রং ও মাপ বদলানো যায়", "center", 3_000L),
+        MgTemplateInfo(CHART, "Bar Chart (গ্রাফ)", "তোমার সংখ্যা থেকে animated বার গ্রাফ", "center", 4_000L),
     )
 
     fun info(id: String): MgTemplateInfo = all.firstOrNull { it.id == id } ?: all.first()
@@ -142,6 +156,70 @@ object MgTemplates {
                     )
                 }
             }
+            SHAPE -> {
+                val size = params.shapeSizeFraction.coerceIn(0.05, 0.9)
+                layers += MgShapeLayer(
+                    id = "shape", shape = params.shapeKind,
+                    colorArgb = params.colorArgb,
+                    xFraction = 0.5 - size / 2, yFraction = y - size / 2,
+                    widthFraction = size,
+                    heightFraction = if (params.shapeKind == "line") 0.02 else size,
+                    cornerFraction = params.cornerFraction,
+                    keyframes = fadeKeyframes(),
+                )
+                if (params.text.isNotBlank()) {
+                    layers += MgTextLayer(
+                        id = "main", text = params.text, sizeFraction = 0.05,
+                        colorArgb = 0xFFFFFFFF, anchorXFraction = 0.5,
+                        anchorYFraction = y, animateByWord = false,
+                        keyframes = fadeKeyframes(),
+                    )
+                }
+            }
+            CHART -> {
+                val values = Mg2.parseChartData(params.chartData)
+                val maxValue = values.maxOrNull()?.coerceAtLeast(0.001) ?: 1.0
+                if (params.text.isNotBlank()) {
+                    layers += MgTextLayer(
+                        id = "title", text = params.text, sizeFraction = 0.055,
+                        colorArgb = params.colorArgb, anchorXFraction = 0.5,
+                        anchorYFraction = 0.16, animateByWord = false,
+                        keyframes = fadeKeyframes(),
+                    )
+                }
+                val baseY = 0.82
+                val slot = if (values.isEmpty()) 0.1 else 0.76 / values.size
+                values.forEachIndexed { index, value ->
+                    val barHeight = 0.55 * (value / maxValue)
+                    layers += MgShapeLayer(
+                        id = "bar-$index", shape = "rect",
+                        colorArgb = params.colorArgb,
+                        xFraction = 0.12 + index * slot + slot * 0.15,
+                        yFraction = baseY - barHeight,
+                        widthFraction = slot * 0.7,
+                        heightFraction = barHeight,
+                        cornerFraction = 0.04,
+                        keyframes = listOf(
+                            MgKeyframe(0L, "grow", 0.0, MgEasing.EASE_OUT),
+                            MgKeyframe(
+                                minOf(duration, 500L + index * 180L),
+                                "grow", 1.0, MgEasing.EASE_OUT,
+                            ),
+                            MgKeyframe(fadeOutStart, "opacity", 1.0, MgEasing.EASE_IN),
+                            MgKeyframe(duration, "opacity", 0.0, MgEasing.EASE_IN),
+                        ),
+                    )
+                    layers += MgTextLayer(
+                        id = "val-$index",
+                        text = if (value % 1.0 == 0.0) value.toInt().toString()
+                        else value.toString(),
+                        sizeFraction = 0.035, colorArgb = params.colorArgb,
+                        anchorXFraction = 0.12 + index * slot + slot / 2,
+                        anchorYFraction = baseY + 0.045, animateByWord = false,
+                        keyframes = fadeKeyframes(),
+                    )
+                }
+            }
             else -> { // TITLE and FADE_TEXT
                 val size = if (params.templateId == TITLE || params.templateId == AD_CTA) 0.085 else 0.06
                 val drift = if (params.templateId == TITLE) {
@@ -173,6 +251,7 @@ object MgTemplates {
             templateId = params.templateId,
             durationMs = duration,
             layers = layers,
+            maskKind = params.maskKind,
         )
     }
 }
@@ -184,6 +263,9 @@ data class MgLayerState(
     val offsetXFraction: Double,
     val offsetYFraction: Double,
     val scale: Double,
+    /** Step 15: rotation degrees + chart-bar grow factor 0..1. */
+    val rotationDegrees: Double = 0.0,
+    val grow: Double = 1.0,
 )
 
 /** Pure-Kotlin keyframe evaluation shared by preview (and tests). */
@@ -196,6 +278,7 @@ object MgEvaluator {
             MgEasing.EASE_IN -> x * x
             MgEasing.EASE_OUT -> 1.0 - (1.0 - x).pow(2)
             MgEasing.EASE_IN_OUT -> if (x < 0.5) 2.0 * x * x else 1.0 - ((-2.0 * x + 2.0).pow(2)) / 2.0
+            MgEasing.BOUNCE -> Mg2.bounce(x)
         }
     }
 
@@ -225,6 +308,8 @@ object MgEvaluator {
                 offsetXFraction = propertyAt(layer.keyframes, "offsetX", atMs, 0.0),
                 offsetYFraction = propertyAt(layer.keyframes, "offsetY", atMs, 0.0),
                 scale = propertyAt(layer.keyframes, "scale", atMs, 1.0),
+                rotationDegrees = propertyAt(layer.keyframes, "rotation", atMs, 0.0),
+                grow = propertyAt(layer.keyframes, "grow", atMs, 1.0).coerceIn(0.0, 1.0),
             )
         }
 
@@ -264,8 +349,24 @@ object MgSceneJson {
         append("\"subtext\":").append(quote(params.subtext)).append(',')
         append("\"colorArgb\":").append(params.colorArgb).append(',')
         append("\"position\":").append(quote(params.position)).append(',')
-        append("\"durationMs\":").append(params.durationMs)
-        append("},\"layers\":[")
+        append("\"durationMs\":").append(params.durationMs).append(',')
+        append("\"shapeKind\":").append(quote(params.shapeKind)).append(',')
+        append("\"shapeSizeFraction\":").append(params.shapeSizeFraction).append(',')
+        append("\"cornerFraction\":").append(params.cornerFraction).append(',')
+        append("\"chartData\":").append(quote(params.chartData)).append(',')
+        append("\"maskKind\":").append(quote(params.maskKind))
+        append("},")
+        append("\"maskKind\":").append(quote(scene.maskKind)).append(',')
+        append("\"cameraKeyframes\":[")
+        scene.cameraKeyframes.forEachIndexed { index, frame ->
+            if (index > 0) append(',')
+            append("{\"atMs\":").append(frame.atMs)
+            append(",\"property\":").append(quote(frame.property))
+            append(",\"value\":").append(frame.value)
+            append(",\"easing\":").append(quote(frame.easing.name))
+            append('}')
+        }
+        append("],\"layers\":[")
         scene.layers.forEachIndexed { index, layer ->
             if (index > 0) append(',')
             append(encodeLayer(layer))
@@ -293,6 +394,7 @@ object MgSceneJson {
                 append("\"yFraction\":").append(layer.yFraction).append(',')
                 append("\"widthFraction\":").append(layer.widthFraction).append(',')
                 append("\"heightFraction\":").append(layer.heightFraction).append(',')
+                append("\"cornerFraction\":").append(layer.cornerFraction).append(',')
             }
             is MgImageLayer -> {
                 append("\"kind\":\"image\",\"sourceId\":").append(quote(layer.sourceId)).append(',')
@@ -351,6 +453,13 @@ object MgSceneJson {
                 colorArgb = (paramsMap?.get("colorArgb") as? Number)?.toLong() ?: 0xFFFFFFFF,
                 position = paramsMap?.get("position") as? String ?: "center",
                 durationMs = (paramsMap?.get("durationMs") as? Number)?.toLong() ?: 3_000L,
+                shapeKind = paramsMap?.get("shapeKind") as? String ?: "rect",
+                shapeSizeFraction = (paramsMap?.get("shapeSizeFraction") as? Number)
+                    ?.toDouble() ?: 0.28,
+                cornerFraction = (paramsMap?.get("cornerFraction") as? Number)
+                    ?.toDouble() ?: 0.08,
+                chartData = paramsMap?.get("chartData") as? String ?: "",
+                maskKind = paramsMap?.get("maskKind") as? String ?: "none",
             )
             val layers = (root["layers"] as? List<*>)?.mapNotNull { raw ->
                 val m = raw as? Map<*, *> ?: return@mapNotNull null
@@ -385,9 +494,19 @@ object MgSceneJson {
                         yFraction = (m["yFraction"] as? Number)?.toDouble() ?: 0.0,
                         widthFraction = (m["widthFraction"] as? Number)?.toDouble() ?: 0.1,
                         heightFraction = (m["heightFraction"] as? Number)?.toDouble() ?: 0.1,
+                        cornerFraction = (m["cornerFraction"] as? Number)?.toDouble() ?: 0.08,
                         keyframes = keyframes,
                     )
-                    else -> null // image/lottie layers arrive in step 15
+                    "lottie" -> MgLottieLayer(
+                        id = id,
+                        sourceId = m["sourceId"] as? String ?: "",
+                        xFraction = (m["xFraction"] as? Number)?.toDouble() ?: 0.25,
+                        yFraction = (m["yFraction"] as? Number)?.toDouble() ?: 0.25,
+                        widthFraction = (m["widthFraction"] as? Number)?.toDouble() ?: 0.5,
+                        heightFraction = (m["heightFraction"] as? Number)?.toDouble() ?: 0.5,
+                        keyframes = keyframes,
+                    )
+                    else -> null
                 }
             } ?: emptyList()
             val scene = MgScene(
@@ -396,6 +515,19 @@ object MgSceneJson {
                 templateId = root["templateId"] as? String ?: params.templateId,
                 durationMs = (root["durationMs"] as? Number)?.toLong() ?: params.durationMs,
                 layers = layers,
+                maskKind = root["maskKind"] as? String ?: params.maskKind,
+                cameraKeyframes = (root["cameraKeyframes"] as? List<*>)
+                    ?.mapNotNull { kRaw ->
+                        val k = kRaw as? Map<*, *> ?: return@mapNotNull null
+                        MgKeyframe(
+                            atMs = (k["atMs"] as? Number)?.toLong() ?: 0L,
+                            property = k["property"] as? String ?: "scale",
+                            value = (k["value"] as? Number)?.toDouble() ?: 1.0,
+                            easing = runCatching {
+                                MgEasing.valueOf(k["easing"] as? String ?: "EASE_IN_OUT")
+                            }.getOrDefault(MgEasing.EASE_IN_OUT),
+                        )
+                    } ?: emptyList(),
             )
             scene to params
         } catch (e: Exception) {

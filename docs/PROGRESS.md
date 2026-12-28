@@ -386,3 +386,43 @@
   export transition-এর মসৃণতা, evaluation নম্বর—Tamim-এর
   Oppo A95-এ পরীক্ষা বাকি। Dissolve আসল দুই-clip মেশানো
   নয় (এক player preview), Shake/Grain export-এ নেই।
+
+## ধাপ ১৫ — MG2/MG3: keyframe, shape, chart, tracking, beat
+- Keyframe editor (নিচে property panel, AbsentMotion থেকে
+  আইডিয়া শুধু, নিজের কোড): বাছাই করা Graphics clip-এর layer
+  বেছে X/Y সরানো, মাপ, ঘোরানো, স্বচ্ছতা — playhead-এর জায়গায়
+  keyframe, easing Linear/Ease-in/Ease-out/Ease-in-out/Bounce,
+  keyframe তালিকা ও মোছা। ভুল মান বাতিল হয়।
+- Shape layer: আয়ত, বৃত্ত, লাইন, ত্রিভুজ, তারা — রং, মাপ,
+  কোণ গোল করার parameter। Mask: scene আয়ত/বৃত্ত আকারে কেটে
+  দেখানো (Preview + export দুটোতেই)।
+- Bar chart template: ব্যবহারকারীর সংখ্যা (যেমন 10,25,18)
+  থেকে animated বার; সংখ্যা app/AI বানায় না।
+- 2.5D camera: পুরো scene-এ scale+offset keyframe zoom বোতাম।
+- Manual tracking: ব্যবহারকারী playhead রেখে X/Y point দেয়,
+  Graphics ওই পথে চলে। ML tracking নয়, সৎভাবে লেখা আছে।
+- Beat marker: music clip-এর amplitude থেকে onset খুঁজে
+  ruler-এ লাল দাগ (pure-Kotlin `Mg2.detectBeats`)।
+- Brand kit: রং + logo নাম ফোনে save, panel-এ আবার বসানো।
+- Lottie: JSON-এর নাম/layer/fps/সময় পড়ে placeholder clip;
+  আসল render এখনো হয় না, UI ও export-এ সৎভাবে লেখা।
+  নতুন library যোগ হয়নি।
+- Preview/export মিল: export-এ MG animation প্রতি 100ms-এ
+  ধাপে ধাপে bitmap বসে (লম্বা overlay-তে ধাপ বড় হয় যাতে
+  piece সংখ্যা সীমায় থাকে)। Shake export-এ stepped scale
+  pulse approximation, grain stepped দাগ হিসেবে বসে।
+- AI tool: `add_shape`, `add_chart`; offline planner-এ
+  "chart: 10,25,18" ও "তারা shape দাও"।
+
+পরীক্ষিত:
+- Local Kotlin compile-এ core+agent ৪৯টি unit test pass
+  (Mg2Test: bounce, keyframe upsert/remove, shape/mask JSON,
+  chart grow, camera, manual track, beat, brand kit, Lottie
+  info, star; agent shape/chart tool ও offline)।
+- Cloud CI-তে test/lint/APK (PR-এর CI ফল দেখো)।
+
+অপরীক্ষিত:
+- ফোনে keyframe editor-এর ব্যবহার, shape/chart/mask/camera/
+  tracking-এর চেহারা, beat marker-এর নির্ভুলতা, stepped
+  export animation-এর মসৃণতা ও export সময় — Tamim-এর
+  Oppo A95-এ পরীক্ষা বাকি। Lottie render হয় না।

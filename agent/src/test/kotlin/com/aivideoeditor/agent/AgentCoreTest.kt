@@ -201,4 +201,28 @@ class AgentCoreTest {
         assertTrue(prompt.contains("meaning"))
         assertTrue(CreatedBy.AI.name == "AI")
     }
+
+    @Test
+    fun step15ShapeChartToolsAndOffline() {
+        val plan = PlanParser.parse(
+            """{"actions":[
+              {"tool":"add_shape","args":{"trackId":"o1","shape":"star","startMs":0,"durationMs":3000},"confidence":0.9},
+              {"tool":"add_chart","args":{"trackId":"o1","text":"বিক্রি","chartData":"10,25,18","startMs":4000,"durationMs":4000},"confidence":0.9},
+              {"tool":"add_chart","args":{"trackId":"o1","text":"x","chartData":"abc","startMs":9000},"confidence":0.9}
+            ]}""",
+        )
+        assertEquals(2, plan.commands.size)
+        assertTrue(plan.parseErrors.isNotEmpty())
+        val engine = DefaultTimelineEngine()
+        assertTrue(
+            engine.applyRound(project(), plan.commands, "r15") is CommandResult.Applied,
+        )
+        val chart = FakePlanner.plan("chart: 5,10,15", project())
+        assertEquals(1, chart.commands.size)
+        val star = FakePlanner.plan("তারা shape দাও", project())
+        assertEquals(1, star.commands.size)
+        val noData = FakePlanner.plan("chart বানাও", project())
+        assertTrue(noData.commands.isEmpty())
+        assertTrue(noData.questions.isNotEmpty())
+    }
 }
