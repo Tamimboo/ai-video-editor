@@ -21,6 +21,7 @@ enum class TimelineEventType {
     CAPTION_EDITED,
     MG_CHANGED,
     STYLE_PACK_CHANGED,
+    EFFECT_CHANGED,
     ROUND_STARTED,
     ROUND_FINISHED,
 }

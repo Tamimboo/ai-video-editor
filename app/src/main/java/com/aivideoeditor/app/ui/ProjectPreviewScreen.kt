@@ -40,7 +40,13 @@ import com.aivideoeditor.app.data.ProjectRepository
 import com.aivideoeditor.timeline.Project
 import com.aivideoeditor.app.engine.ExoPlayerPreviewEngine
 import com.aivideoeditor.timeline.RenderPlanBuilder
+import com.aivideoeditor.timeline.ColorSettings
+import com.aivideoeditor.timeline.EffectMath
 import com.aivideoeditor.timeline.StylePackSupport
+import com.aivideoeditor.timeline.TransitionMath
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 
 /**
  * Step 6 preview: plays the saved project's timeline (RenderPlan),
@@ -147,7 +153,14 @@ fun ProjectPreviewScreen() {
             )
         }
         val currentSegment = engine.currentVideoSegment(positionMs)
-        val saturation = 1.0 + (currentSegment?.color?.saturation ?: 0.0)
+        // Step 14: transition + effect state at this moment.
+        val inClipMs = if (currentSegment != null) positionMs - currentSegment.startMs else 0L
+        val transitionState = TransitionMath.stateAt(currentSegment?.transitionIn, inClipMs)
+        val effectState = EffectMath.stateAt(
+            currentSegment?.effects ?: emptyList(),
+            inClipMs,
+            if (currentSegment != null) currentSegment.endMs - currentSegment.startMs else 0L,
+        )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -169,16 +182,67 @@ fun ProjectPreviewScreen() {
                     .graphicsLayer {
                         rotationZ =
                             (currentSegment?.transform?.rotationDegrees ?: 0.0).toFloat()
-                        val scale = (currentSegment?.transform?.scale ?: 1.0).toFloat()
+                        val scale = ((currentSegment?.transform?.scale ?: 1.0) *
+                            transitionState.scale * effectState.scale).toFloat()
                         scaleX = scale
                         scaleY = scale
-                        if (saturation != 1.0) {
-                            colorFilter = ColorFilter.colorMatrix(
-                                ColorMatrix().apply { setToSaturation(saturation.toFloat()) },
-                            )
+                        alpha = transitionState.alpha.toFloat()
+                        translationX = ((transitionState.offsetXFraction +
+                            effectState.offsetXFraction) * size.width).toFloat()
+                        translationY = (effectState.offsetYFraction * size.height).toFloat()
+                        val color = currentSegment?.color
+                        if (color != null && color != ColorSettings()) {
+                            colorFilter = ColorFilter.colorMatrix(colorMatrixFor(color))
                         }
                     },
             )
+            // Step 14 overlays: dip/fade black, wipe cover, vignette, grain.
+            if (transitionState.blackAlpha > 0.01) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .background(Color.Black.copy(alpha = transitionState.blackAlpha.toFloat())),
+                )
+            }
+            if (transitionState.coverLeftFraction > 0.01) {
+                Box(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        scaleX = transitionState.coverLeftFraction.toFloat()
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                    }.background(Color.Black),
+                )
+            }
+            if (effectState.vignetteStrength > 0.01) {
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.Black.copy(
+                                    alpha = (effectState.vignetteStrength * 0.75).toFloat(),
+                                ),
+                            ),
+                        ),
+                    ),
+                )
+            }
+            if (effectState.grainAmount > 0.01) {
+                Canvas(Modifier.fillMaxSize()) {
+                    // Deterministic pseudo-grain (preview only).
+                    val random = kotlin.random.Random(positionMs / 80L)
+                    val count = (effectState.grainAmount * 900).toInt()
+                    repeat(count) {
+                        drawCircle(
+                            color = if (random.nextBoolean()) Color.White else Color.Black,
+                            radius = 1.4f,
+                            center = Offset(
+                                random.nextFloat() * size.width,
+                                random.nextFloat() * size.height,
+                            ),
+                            alpha = 0.16f,
+                        )
+                    }
+                }
+            }
             // Step 13: MG1 graphics over the video.
             engine.activeMgSegments(positionMs).forEach { segment ->
                 MgOverlay(segment, positionMs, Modifier.fillMaxSize())
@@ -239,5 +303,30 @@ fun ProjectPreviewScreen() {
                 positionMs = 0L
             }) { Text("শুরুতে যাও") }
         }
+    }
+}
+
+/**
+ * Step 14 preview colour: saturation, contrast, brightness
+ * (exposure) and temperature in one ColorMatrix. Export uses the
+ * matching Media3 effects, so preview/export agree approximately.
+ */
+private fun colorMatrixFor(color: ColorSettings): ColorMatrix {
+    val saturation = (1.0 + color.saturation).toFloat()
+    val sat = ColorMatrix().apply { setToSaturation(saturation) }
+    val contrast = (1.0 + color.contrast).toFloat()
+    val brightness = (color.exposure * 64.0).toFloat()
+    val warm = (color.temperature * 24.0).toFloat()
+    val adjust = ColorMatrix(
+        floatArrayOf(
+            contrast, 0f, 0f, 0f, brightness + warm + (1f - contrast) * 127.5f,
+            0f, contrast, 0f, 0f, brightness + (1f - contrast) * 127.5f,
+            0f, 0f, contrast, 0f, brightness - warm + (1f - contrast) * 127.5f,
+            0f, 0f, 0f, 1f, 0f,
+        ),
+    )
+    return ColorMatrix().apply {
+        set(adjust)
+        timesAssign(sat)
     }
 }

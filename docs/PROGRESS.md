@@ -340,3 +340,49 @@
 - ফোনে Graphics animation, pack বদলে Preview/Export আকার,
   export-এ title বসা ও crop-এর মান—Tamim-এর Oppo A95-এ
   পরীক্ষা বাকি। MVP মানদণ্ড এখনো মাপা হয়নি।
+
+## ধাপ ১৪ — বাকি Style Pack, Transition, রং, Effect preset
+- সব pack চালু: Documentary 16:9 (ধীর, অর্থ বদলানো কাটায়
+  সতর্কতা, সাক্ষাৎকারের Lower Third বোতাম), Cinematic
+  2.39:1 ও 16:9 (letterbox frame/export crop, Teal-Orange
+  look, beat-এ cut মনে করানো), Advertisement 16:9/1:1/9:16
+  (১৫–৬০s সতর্কতা, সমস্যা/সমাধান/CTA Graphics template,
+  দাম/দাবি শুধু ব্যবহারকারীর লেখা থেকে)। Pack অনুযায়ী
+  সতর্কতা Timeline-এ ও AI Critic-এ (`PackRules`)।
+- Transition preset panel (নিচে property-panel ধরনের,
+  AbsentMotion থেকে আইডিয়া শুধু, নিজের কোড): Fade, Dissolve,
+  Slide, Zoom, Wipe, Dip to Black + সময় ০.৩/০.৫/০.৮/১.২s।
+  Preview-তে alpha/offset/scale/কালো overlay দিয়ে দেখা যায়;
+  export-এ clip ভাগ করে stepped overlay/scale (Media3)।
+  অজানা transition বা clip-এর চেয়ে লম্বা সময় engine বাতিল করে।
+- রঙের Look preset: Natural, Warm, Cool, Mono, Cinematic
+  Teal-Orange, Vivid, Faded Film + উজ্জ্বলতা/Contrast/
+  Saturation/Temperature slider। Preview ColorMatrix,
+  export Media3 HslAdjustment/Brightness/Contrast/
+  RgbAdjustment (API web-এ যাচাই, 2026-12-28)। মান সীমার
+  বাইরে হলে engine বাতিল করে।
+- Effect preset panel: Slow Zoom (Ken Burns, zoom slider),
+  হালকা Shake, Vignette, Film Grain (প্রতিটার parameter
+  slider)। Slow Zoom ও Vignette Preview+export; Shake/Grain
+  শুধু Preview (export ধাপ ১৫)। নতুন additive command
+  `SetEffects` + `EFFECT_CHANGED` event; effect params
+  autosave JSON-এও থাকে।
+- AI tool: `set_style_pack`, `set_effects`; `apply_look`-এ
+  নামের look দিলে preset মান বসে; `add_transition`-এ সব
+  ধরন। Offline planner: cinematic / documentary / বিজ্ঞাপন /
+  zoom / vignette / vivid।
+- `docs/EVALUATION.md`: প্রতি pack-এর sample scenario ও
+  ০–৫ নম্বরের rubric (লক্ষ্য গড় ≥৪)। নতুন library নেই।
+
+পরীক্ষিত:
+- Local Kotlin compile-এ core+agent unit test (Step14Test:
+  pack আকার/সতর্কতা, transition math, engine validation,
+  effect math, Ad template; agent step14 tool/offline/critic)।
+- Cloud CI-তে test/lint/APK (PR-এর CI ফল দেখো)।
+
+অপরীক্ষিত:
+- ফোনে transition/look/effect-এর চেহারা, pack বদলে export
+  আকার (বিশেষ করে Cinematic 1720×720 ও Ad 1:1), stepped
+  export transition-এর মসৃণতা, evaluation নম্বর—Tamim-এর
+  Oppo A95-এ পরীক্ষা বাকি। Dissolve আসল দুই-clip মেশানো
+  নয় (এক player preview), Shake/Grain export-এ নেই।

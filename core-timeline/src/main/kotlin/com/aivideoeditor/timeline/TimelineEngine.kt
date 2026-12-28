@@ -117,14 +117,32 @@ class DefaultTimelineEngine(
             }
 
             is AddTransition -> {
-                requireClip(project, command.clipId, command.actor, errors)
-                if (command.transition.durationMs <= 0) {
-                    errors += err(ValidationErrorCode.INVALID_TIME_RANGE, "transition duration must be positive", command.clipId)
+                val clip = requireClip(project, command.clipId, command.actor, errors)
+                if (!TransitionPresets.isKnown(command.transition.type)) {
+                    errors += err(ValidationErrorCode.INVALID_TIME_RANGE, "অজানা transition: ${command.transition.type}", command.clipId)
+                }
+                if (command.transition.durationMs <= 0 ||
+                    (clip != null && command.transition.durationMs > clip.durationMs)
+                ) {
+                    errors += err(ValidationErrorCode.INVALID_TIME_RANGE, "transition সময় clip-এর দৈর্ঘ্যের মধ্যে হতে হবে", command.clipId)
                 }
             }
 
             is ApplyLook -> {
                 if (command.clipId != null) requireClip(project, command.clipId, command.actor, errors)
+                if (!LookPresets.isValid(command.color)) {
+                    errors += err(ValidationErrorCode.INVALID_TIME_RANGE, "রঙের মান সীমার বাইরে (প্রতিটা -1..1, জানা look)", command.clipId)
+                }
+            }
+
+            is SetEffects -> {
+                requireClip(project, command.clipId, command.actor, errors)
+                if (command.effects.any { !EffectPresets.isValid(it) }) {
+                    errors += err(ValidationErrorCode.INVALID_TIME_RANGE, "অজানা effect বা parameter সীমার বাইরে", command.clipId)
+                }
+                if (command.effects.map { it.type }.distinct().size != command.effects.size) {
+                    errors += err(ValidationErrorCode.INVALID_TIME_RANGE, "একই effect দুবার দেওয়া যাবে না", command.clipId)
+                }
             }
 
             is SetTransform -> {
@@ -320,6 +338,13 @@ class DefaultTimelineEngine(
                     replaceClip(project, clip.id, changed) to
                         listOf(event(TimelineEventType.LOOK_APPLIED, clip, changed, command, roundId))
                 }
+            }
+
+            is SetEffects -> {
+                val clip = project.clipById(command.clipId)!!
+                val changed = clip.copy(effects = command.effects)
+                replaceClip(project, clip.id, changed) to
+                    listOf(event(TimelineEventType.EFFECT_CHANGED, clip, changed, command, roundId))
             }
 
             is SetTransform -> {

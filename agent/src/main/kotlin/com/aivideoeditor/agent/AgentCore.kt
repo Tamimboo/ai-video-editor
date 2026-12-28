@@ -10,6 +10,11 @@ import com.aivideoeditor.timeline.Clip
 import com.aivideoeditor.timeline.ColorSettings
 import com.aivideoeditor.timeline.CreatedBy
 import com.aivideoeditor.timeline.CutRange
+import com.aivideoeditor.timeline.EffectPresets
+import com.aivideoeditor.timeline.LookPresets
+import com.aivideoeditor.timeline.PackRules
+import com.aivideoeditor.timeline.SetEffects
+import com.aivideoeditor.timeline.SetStylePack
 import com.aivideoeditor.timeline.DeleteClip
 import com.aivideoeditor.timeline.MgParams
 import com.aivideoeditor.timeline.MgSceneJson
@@ -85,10 +90,12 @@ Tools (use ONLY these; times are milliseconds on the timeline):
 - trim_clip {clipId, newSourceInMs, newSourceOutMs, newStartMs}
 - delete_clip {clipId}
 - set_speed {clipId, speed} speed 0.25..4
-- add_transition {clipId, type, durationMs} type e.g. fade, dissolve
+- add_transition {clipId, type, durationMs} type: fade, dissolve, slide, zoom, wipe, dip-to-black
+- set_style_pack {stylePackId} one of youtube-v1, shorts-v1, documentary-v1, cinematic-v1, cinematic-169-v1, advertisement-v1, advertisement-square-v1, advertisement-vertical-v1
+- set_effects {clipId, effects:[{type, value}]} type: ken-burns (zoom 1..1.6), shake (0..1), vignette (0..1), grain (0..1); empty list removes effects
 - add_music {trackId, sourceId, startMs, sourceInMs, sourceOutMs} sourceId must be an imported media id
 - add_captions {trackId, captions:[{text, startMs, endMs}]}
-- apply_look {clipId (optional, omit for all video), lookId, saturation, temperature, exposure, contrast}
+- apply_look {clipId (optional, omit for all video), lookId, saturation, temperature, exposure, contrast} lookId: natural, warm, cool, mono, teal-orange, vivid, faded-film; values -1..1
 - set_transform {clipId, scale, rotationDegrees, opacity, cropLeftFraction, cropTopFraction, cropRightFraction, cropBottomFraction}
 - set_audio {clipId, volume (0..1.5), fadeInMs, fadeOutMs, duckUnderVoice}
 - set_caption_text {clipId, text}
@@ -260,17 +267,36 @@ object PlanParser {
                 }
                 AddCaptions(str(args, "trackId"), clips, actor, reason, confidence)
             }
-            "apply_look" -> ApplyLook(
-                args["clipId"] as? String,
-                ColorSettings(
-                    lookId = args["lookId"] as? String,
-                    exposure = dbl(args, "exposure", 0.0),
-                    contrast = dbl(args, "contrast", 0.0),
-                    saturation = dbl(args, "saturation", 0.0),
-                    temperature = dbl(args, "temperature", 0.0),
-                ),
-                actor, reason, confidence,
-            )
+            "apply_look" -> {
+                // Step 14: a named look fills preset values; explicit
+                // numbers in args override the preset.
+                val preset = LookPresets.byId(args["lookId"] as? String)?.color
+                ApplyLook(
+                    args["clipId"] as? String,
+                    ColorSettings(
+                        lookId = args["lookId"] as? String,
+                        exposure = dbl(args, "exposure", preset?.exposure ?: 0.0),
+                        contrast = dbl(args, "contrast", preset?.contrast ?: 0.0),
+                        saturation = dbl(args, "saturation", preset?.saturation ?: 0.0),
+                        temperature = dbl(args, "temperature", preset?.temperature ?: 0.0),
+                    ),
+                    actor, reason, confidence,
+                )
+            }
+            "set_style_pack" -> SetStylePack(str(args, "stylePackId"), actor, reason, confidence)
+            "set_effects" -> {
+                val raw = args["effects"] as? List<*>
+                    ?: throw IllegalArgumentException("effects list দরকার")
+                val effects = raw.map { item ->
+                    val e = item as? Map<*, *>
+                        ?: throw IllegalArgumentException("effect object নয়")
+                    val type = e["type"] as? String
+                        ?: throw IllegalArgumentException("effect type দরকার")
+                    EffectPresets.make(type, idGen(), (e["value"] as? Number)?.toDouble())
+                        ?: throw IllegalArgumentException("অজানা effect: $type")
+                }
+                SetEffects(str(args, "clipId"), effects, actor, reason, confidence)
+            }
             "set_transform" -> SetTransform(
                 str(args, "clipId"),
                 Transform(
@@ -366,6 +392,14 @@ object RuleCritic {
         if (target != null && project.durationMs > target.last) {
             issues += "${stylePack.id}: এখন ${project.durationMs / 1000}s, লক্ষ্য সর্বোচ্চ ${target.last / 1000}s।"
         }
+        // Step 14 pack rules: ad length/CTA, documentary meaning,
+        // cinematic colour consistency (hasCallToAction approximated
+        // by an ad-cta graphics clip already on the timeline).
+        val hasCta = project.tracks.flatMap { it.clips }.any { clip ->
+            clip.mgSceneJson?.contains("mg1-ad-cta") == true
+        } || plan.actions.any { it.tool == "add_mg_title" }
+        issues += PackRules.warnings(stylePack, project.durationMs, hasCta)
+            .filter { warning -> issues.none { it == warning } }
         return issues
     }
 }
@@ -467,6 +501,40 @@ object FakePlanner {
                     )
                 }
             }
+            "cinematic" in text || "সিনেমাটিক" in text -> {
+                add("set_style_pack", "Cinematic pack", SetStylePack("cinematic-v1", CreatedBy.AI, "pack", 0.9))
+                add("apply_look", "Teal-Orange look", ApplyLook(null, LookPresets.byId("teal-orange")!!.color, CreatedBy.AI, "look", 0.9))
+            }
+            "documentary" in text || "ডকুমেন্টারি" in text ->
+                add("set_style_pack", "Documentary pack", SetStylePack("documentary-v1", CreatedBy.AI, "pack", 0.9))
+            "advertisement" in text || "বিজ্ঞাপন" in text || " ad " in " $text " ->
+                add("set_style_pack", "Advertisement pack", SetStylePack("advertisement-v1", CreatedBy.AI, "pack", 0.9))
+            "zoom" in text || "ken burns" in text -> {
+                if (firstVideo == null) questions += "Video clip নেই।"
+                else add(
+                    "set_effects", "Slow zoom (Ken Burns)",
+                    SetEffects(
+                        firstVideo.id,
+                        listOf(EffectPresets.make(EffectPresets.KEN_BURNS, idGen())!!),
+                        CreatedBy.AI, "ken burns", 0.9,
+                    ),
+                )
+            }
+            "vignette" in text -> {
+                if (firstVideo == null) questions += "Video clip নেই।"
+                else add(
+                    "set_effects", "Vignette",
+                    SetEffects(
+                        firstVideo.id,
+                        listOf(EffectPresets.make(EffectPresets.VIGNETTE, idGen())!!),
+                        CreatedBy.AI, "vignette", 0.9,
+                    ),
+                )
+            }
+            "vivid" in text || "ঝকঝকে" in text -> add(
+                "apply_look", "Vivid look",
+                ApplyLook(null, LookPresets.byId("vivid")!!.color, CreatedBy.AI, "vivid", 0.9),
+            )
             "mono" in text || "সাদা-কালো" in text || "black" in text -> add(
                 "apply_look", "Mono look",
                 ApplyLook(null, ColorSettings(lookId = "mono", saturation = -1.0), CreatedBy.AI, "mono", 0.9),
@@ -507,7 +575,7 @@ object FakePlanner {
                 )
             }
             else -> questions += "Offline test mode এই নির্দেশ বোঝে না। API key দিয়ে আসল মডেল ব্যবহার করো, " +
-                "অথবা লেখো: নীরব অংশ কাটো / speed 1.5 / mono / warm / fade / volume 80% / ঘোরাও / title দাও: আমার ভিডিও / lower third: নাম।"
+                "অথবা লেখো: নীরব অংশ কাটো / speed 1.5 / mono / warm / fade / volume 80% / ঘোরাও / title দাও: আমার ভিডিও / lower third: নাম / cinematic / documentary / বিজ্ঞাপন / zoom / vignette / vivid।"
         }
         return AgentPlan("Rough", "Offline test plan", actions, questions)
     }

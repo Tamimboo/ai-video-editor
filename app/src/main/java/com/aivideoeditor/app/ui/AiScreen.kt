@@ -611,15 +611,14 @@ fun AiScreen() {
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            for (pack in BuiltInStylePacks.all) {
+            for (pack in BuiltInStylePacks.allWithVariants) {
                 FilterChip(
                     selected = stylePack.id == pack.id,
-                    enabled = StylePackSupport.isEnabledInStep13(pack),
+                    enabled = true,
                     onClick = { stylePack = pack },
                     label = {
                         Text(
-                            pack.type.name +
-                                if (StylePackSupport.isEnabledInStep13(pack)) "" else " (ধাপ ১৪)",
+                            pack.id.removeSuffix("-v1") + " ${pack.aspectWidth}:${pack.aspectHeight}",
                         )
                     },
                 )

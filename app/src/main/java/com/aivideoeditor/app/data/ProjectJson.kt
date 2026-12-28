@@ -101,7 +101,13 @@ object ProjectJson {
         )
         val effects = JSONArray()
         for (effect in clip.effects) {
-            effects.put(JSONObject().put("id", effect.id).put("type", effect.type))
+            // Step 14: effect params must survive autosave too.
+            val params = JSONObject()
+            for ((key, value) in effect.params) params.put(key, value)
+            effects.put(
+                JSONObject().put("id", effect.id).put("type", effect.type)
+                    .put("params", params),
+            )
         }
         c.put("effects", effects)
         val words = JSONArray()
@@ -162,7 +168,16 @@ object ProjectJson {
         val effectArray = c.optJSONArray("effects") ?: JSONArray()
         for (i in 0 until effectArray.length()) {
             val e = effectArray.getJSONObject(i)
-            effects += Effect(id = e.getString("id"), type = e.getString("type"))
+            val paramsJson = e.optJSONObject("params")
+            val params = mutableMapOf<String, String>()
+            if (paramsJson != null) {
+                val keys = paramsJson.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    params[key] = paramsJson.optString(key)
+                }
+            }
+            effects += Effect(id = e.getString("id"), type = e.getString("type"), params = params)
         }
         val words = mutableListOf<CaptionWord>()
         val wordArray = c.optJSONArray("captionWords") ?: JSONArray()

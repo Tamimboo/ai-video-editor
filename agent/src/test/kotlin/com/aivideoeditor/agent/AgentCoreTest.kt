@@ -157,6 +157,42 @@ class AgentCoreTest {
     }
 
     @Test
+    fun step14ToolsParseAndOfflinePhrases() {
+        val plan = PlanParser.parse(
+            """{"stage":"Polish","summary":"x","actions":[
+              {"tool":"set_style_pack","args":{"stylePackId":"cinematic-v1"},"reason":"r","confidence":0.9},
+              {"tool":"apply_look","args":{"lookId":"teal-orange"},"reason":"r","confidence":0.9},
+              {"tool":"set_effects","args":{"clipId":"c1","effects":[{"type":"ken-burns","value":1.3}]},"reason":"r","confidence":0.9},
+              {"tool":"add_transition","args":{"clipId":"c1","type":"wipe","durationMs":500},"reason":"r","confidence":0.9}
+            ],"questions":[]}""",
+        )
+        assertEquals(4, plan.commands.size)
+        assertTrue(plan.parseErrors.isEmpty())
+        val engine = DefaultTimelineEngine()
+        val applied = engine.applyRound(project(), plan.commands, "r14")
+        assertTrue(applied is CommandResult.Applied)
+        val next = (applied as CommandResult.Applied).project
+        assertEquals("cinematic-v1", next.stylePackId)
+        assertEquals(1920, next.widthPx)
+        assertEquals("teal-orange", next.clipById("c1")?.color?.lookId)
+        assertEquals(1, next.clipById("c1")?.effects?.size)
+
+        val cinematic = FakePlanner.plan("cinematic করো", project())
+        assertEquals(2, cinematic.commands.size)
+        val zoom = FakePlanner.plan("zoom effect দাও", project())
+        assertEquals(1, zoom.commands.size)
+        val ad = FakePlanner.plan("বিজ্ঞাপন বানাও", project())
+        assertEquals(1, ad.commands.size)
+    }
+
+    @Test
+    fun criticWarnsAdWithoutCta() {
+        val plan = FakePlanner.plan("বিজ্ঞাপন বানাও", project())
+        val issues = RuleCritic.review(plan, project(), BuiltInStylePacks.advertisement)
+        assertTrue(issues.any { it.contains("call to action") })
+    }
+
+    @Test
     fun promptContainsIdsToolsAndHardRules() {
         val prompt = AgentPrompt.build("ছোট করো", project(), BuiltInStylePacks.documentary)
         assertTrue(prompt.contains("c1"))

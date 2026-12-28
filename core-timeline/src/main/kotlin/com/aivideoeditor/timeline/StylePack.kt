@@ -94,24 +94,44 @@ object BuiltInStylePacks {
         hardRules = listOf("claims and prices come only from the user, never invented"),
     )
 
+    // Step 14 aspect variants (same rules, different frame).
+    val advertisementSquare = advertisement.copy(id = "advertisement-square-v1", aspectWidth = 1, aspectHeight = 1)
+    val advertisementVertical = advertisement.copy(id = "advertisement-vertical-v1", aspectWidth = 9, aspectHeight = 16)
+    val cinematic169 = cinematic.copy(id = "cinematic-169-v1", aspectWidth = 16, aspectHeight = 9)
+
     val all: List<StylePack> = listOf(youtube, shorts, documentary, cinematic, advertisement)
+    val variants: List<StylePack> = listOf(advertisementSquare, advertisementVertical, cinematic169)
+    val allWithVariants: List<StylePack> = all + variants
 }
 
-/** Step 13: YouTube + Shorts packs are usable; the rest arrive in step 14. */
+/** Step 14: all five packs usable, plus aspect variants. */
 object StylePackSupport {
-    fun isEnabledInStep13(pack: StylePack): Boolean =
-        pack.type == VideoType.YOUTUBE || pack.type == VideoType.SHORTS
+    fun isEnabled(pack: StylePack): Boolean = true
 
-    fun byId(id: String?): StylePack? = BuiltInStylePacks.all.firstOrNull { it.id == id }
+    /** Kept for step 13 callers/tests; now every pack is enabled. */
+    fun isEnabledInStep13(pack: StylePack): Boolean = isEnabled(pack)
 
-    /** Project frame size for a pack (full HD long side). */
-    fun projectSize(pack: StylePack): Pair<Int, Int> =
-        if (pack.aspectWidth >= pack.aspectHeight) 1920 to 1080 else 1080 to 1920
+    fun byId(id: String?): StylePack? =
+        BuiltInStylePacks.allWithVariants.firstOrNull { it.id == id }
+
+    private fun even(value: Int): Int = if (value % 2 == 0) value else value + 1
+
+    /** Project frame size for a pack (1920 long side, even for codecs). */
+    fun projectSize(pack: StylePack): Pair<Int, Int> {
+        val longSide = 1920
+        val shortSide = even(longSide * minOf(pack.aspectWidth, pack.aspectHeight) /
+            maxOf(pack.aspectWidth, pack.aspectHeight))
+        return if (pack.aspectWidth >= pack.aspectHeight) {
+            longSide to shortSide
+        } else {
+            shortSide to longSide
+        }
+    }
 
     /** Export size: 720 or 1080 on the short side, pack aspect kept. */
     fun exportSize(pack: StylePack, shortSidePx: Int): Pair<Int, Int> {
-        val longSide = shortSidePx * maxOf(pack.aspectWidth, pack.aspectHeight) /
-            minOf(pack.aspectWidth, pack.aspectHeight)
+        val longSide = even(shortSidePx * maxOf(pack.aspectWidth, pack.aspectHeight) /
+            minOf(pack.aspectWidth, pack.aspectHeight))
         return if (pack.aspectWidth >= pack.aspectHeight) {
             longSide to shortSidePx
         } else {
@@ -133,6 +153,14 @@ object StylePackSupport {
             "YouTube 16:9। শুরুতে hook, মাঝে chapter title (Graphics থেকে Title যোগ করো), শেষে ending।"
         VideoType.SHORTS ->
             "Shorts 9:16। প্রথম ২ সেকেন্ডেই hook রাখো, বড় subtitle দাও, নিচের ডানদিকের বোতামের জায়গা ফাঁকা রাখো।"
-        else -> "এই pack ধাপ ১৪-তে আসবে।"
+        VideoType.DOCUMENTARY ->
+            "Documentary 16:9, ধীর গতি। বিষয় → প্রমাণ → সাক্ষাৎকার → শেষ। " +
+                "কাটায় বক্তব্যের অর্থ বদলানো যাবে না; নাম lower third-এ দাও।"
+        VideoType.CINEMATIC ->
+            "Cinematic ${pack.aspectWidth}:${pack.aspectHeight}। মুহূর্ত আর আবেগ, " +
+                "music-এর beat-এ cut, সব clip-এ একই রঙের look।"
+        VideoType.ADVERTISEMENT ->
+            "Advertisement ${pack.aspectWidth}:${pack.aspectHeight}, ১৫–৬০ সেকেন্ড। " +
+                "সমস্যা → সমাধান → call to action। দাম/দাবি শুধু তোমার লেখা থেকে।"
     }
 }

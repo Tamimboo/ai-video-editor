@@ -15,7 +15,11 @@ import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.Brightness
+import androidx.media3.effect.Contrast
 import androidx.media3.effect.HslAdjustment
+import androidx.media3.effect.RgbAdjustment
+import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.exoplayer.ExoPlayer
@@ -36,7 +40,11 @@ import com.aivideoeditor.timeline.MgSceneJson
 import com.aivideoeditor.timeline.MgShapeLayer
 import com.aivideoeditor.timeline.MgTextLayer
 import com.aivideoeditor.timeline.RenderSegment
+import com.aivideoeditor.timeline.EffectMath
+import com.aivideoeditor.timeline.EffectPresets
 import com.aivideoeditor.timeline.TrackType
+import com.aivideoeditor.timeline.TransitionMath
+import com.aivideoeditor.timeline.TransitionPresets
 import java.io.File
 import java.nio.ByteBuffer
 
@@ -365,6 +373,23 @@ class TransformerExportEngine(
                     boundaries += overlay.endMs
                 }
             }
+            // Step 14: split at transition steps (4) and Ken Burns
+            // quarters so stepped export effects can change over time.
+            val transition = segment.transitionIn
+            if (transition != null) {
+                for (step in 1..3) {
+                    val at = segment.startMs + transition.durationMs * step / 4
+                    if (at in segment.startMs + 1 until segment.endMs) boundaries += at
+                }
+                val endAt = segment.startMs + transition.durationMs
+                if (endAt in segment.startMs + 1 until segment.endMs) boundaries += endAt
+            }
+            if (segment.effects.any { it.type == EffectPresets.KEN_BURNS }) {
+                for (step in 1..3) {
+                    val at = segment.startMs + (segment.endMs - segment.startMs) * step / 4
+                    if (at in segment.startMs + 1 until segment.endMs) boundaries += at
+                }
+            }
             val points = boundaries.toList()
             for (index in 0 until points.size - 1) {
                 val pieceStart = points[index]
@@ -388,20 +413,59 @@ class TransformerExportEngine(
                         Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
                     ),
                 )
-                if (segment.color.saturation != 0.0) {
+                // Step 14 colour: saturation, brightness, contrast,
+                // temperature (red/blue channel scale).
+                val color = segment.color
+                if (color.saturation != 0.0) {
                     videoEffects += HslAdjustment.Builder()
-                        .adjustSaturation((segment.color.saturation * 100.0).toFloat())
+                        .adjustSaturation((color.saturation * 100.0).toFloat())
+                        .build()
+                }
+                if (color.exposure != 0.0) {
+                    videoEffects += Brightness((color.exposure * 0.25).toFloat())
+                }
+                if (color.contrast != 0.0) {
+                    videoEffects += Contrast(color.contrast.toFloat())
+                }
+                if (color.temperature != 0.0) {
+                    videoEffects += RgbAdjustment.Builder()
+                        .setRedScale((1.0 + color.temperature * 0.12).toFloat())
+                        .setBlueScale((1.0 - color.temperature * 0.12).toFloat())
+                        .build()
+                }
+                // Step 14 Ken Burns / zoom transition scale at piece middle.
+                val pieceMidMs = (pieceStart + pieceEnd) / 2
+                val effectState = EffectMath.stateAt(
+                    segment.effects,
+                    pieceMidMs - segment.startMs,
+                    segment.endMs - segment.startMs,
+                )
+                val transitionState = TransitionMath.stateAt(
+                    segment.transitionIn, pieceMidMs - segment.startMs,
+                )
+                val totalScale = effectState.scale * transitionState.scale
+                if (totalScale != 1.0) {
+                    videoEffects += ScaleAndRotateTransformation.Builder()
+                        .setScale(totalScale.toFloat(), totalScale.toFloat())
                         .build()
                 }
                 val activeOverlays = overlaySegments.filter {
                     pieceStart >= it.startMs && pieceStart < it.endMs
                 }
-                if (activeOverlays.isNotEmpty()) {
+                val needsStepOverlay = transitionState.blackAlpha > 0.01 ||
+                    transitionState.coverLeftFraction > 0.01 ||
+                    effectState.vignetteStrength > 0.01 ||
+                    segment.transitionIn?.type == TransitionPresets.SLIDE &&
+                    pieceStart < segment.startMs + (segment.transitionIn?.durationMs ?: 0L)
+                if (activeOverlays.isNotEmpty() || needsStepOverlay) {
                     val bitmap = drawOverlayBitmap(
                         activeOverlays,
                         settings.widthPx.coerceAtLeast(2),
                         settings.heightPx.coerceAtLeast(2),
                     )
+                    if (needsStepOverlay) {
+                        drawStepOverlay(bitmap, segment, pieceMidMs)
+                    }
                     videoEffects += OverlayEffect(
                         listOf(BitmapOverlay.createStaticBitmapOverlay(bitmap)),
                     )
@@ -491,6 +555,59 @@ class TransformerExportEngine(
             )
             .build()
         transformer?.start(composition, outputFile.absolutePath)
+    }
+
+    /**
+     * Step 14 stepped transition/vignette overlay for one export
+     * piece: black fade/dip alpha, wipe/slide cover from the left,
+     * vignette radial darkening. Shake/grain are preview-only.
+     */
+    private fun drawStepOverlay(bitmap: Bitmap, segment: RenderSegment, pieceMidMs: Long) {
+        val canvas = Canvas(bitmap)
+        val paint = Paint()
+        val transitionState = TransitionMath.stateAt(
+            segment.transitionIn, pieceMidMs - segment.startMs,
+        )
+        val effectState = EffectMath.stateAt(
+            segment.effects,
+            pieceMidMs - segment.startMs,
+            segment.endMs - segment.startMs,
+        )
+        if (transitionState.blackAlpha > 0.01) {
+            paint.color = android.graphics.Color.argb(
+                (transitionState.blackAlpha * 255).toInt().coerceIn(0, 255), 0, 0, 0,
+            )
+            canvas.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), paint)
+        }
+        val cover = when {
+            transitionState.coverLeftFraction > 0.01 -> transitionState.coverLeftFraction
+            segment.transitionIn?.type == TransitionPresets.SLIDE ->
+                transitionState.offsetXFraction
+            else -> 0.0
+        }
+        if (cover > 0.01) {
+            paint.color = android.graphics.Color.BLACK
+            canvas.drawRect(
+                0f, 0f, (bitmap.width * cover).toFloat(), bitmap.height.toFloat(), paint,
+            )
+        }
+        if (effectState.vignetteStrength > 0.01) {
+            val radius = maxOf(bitmap.width, bitmap.height) * 0.75f
+            paint.shader = android.graphics.RadialGradient(
+                bitmap.width / 2f, bitmap.height / 2f, radius,
+                intArrayOf(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.argb(
+                        (effectState.vignetteStrength * 190).toInt().coerceIn(0, 255),
+                        0, 0, 0,
+                    ),
+                ),
+                floatArrayOf(0.55f, 1f),
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), paint)
+            paint.shader = null
+        }
     }
 
     /**
