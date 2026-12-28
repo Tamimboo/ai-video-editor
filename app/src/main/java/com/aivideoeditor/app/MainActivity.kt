@@ -26,6 +26,7 @@ import com.aivideoeditor.app.spikes.BanglaAsrSpikeScreen
 import com.aivideoeditor.app.spikes.ExportSpikeScreen
 import com.aivideoeditor.app.spikes.PreviewSpikeScreen
 import com.aivideoeditor.app.spikes.SpikeLogStore
+import com.aivideoeditor.app.ui.ProjectScreen
 
 class MainActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
@@ -36,7 +37,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 val context = LocalContext.current
                 var selectedTab by remember { mutableIntStateOf(0) }
-                val tabs = listOf("Preview", "Export", "Bangla ASR")
+                val tabs = listOf("Project", "Preview", "Export", "Bangla ASR")
 
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -68,9 +69,10 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         when (selectedTab) {
-                            0 -> PreviewSpikeScreen()
-                            1 -> ExportSpikeScreen()
-                            2 -> BanglaAsrSpikeScreen()
+                            0 -> ProjectScreen()
+                            1 -> PreviewSpikeScreen()
+                            2 -> ExportSpikeScreen()
+                            3 -> BanglaAsrSpikeScreen()
                         }
                     }
                 }

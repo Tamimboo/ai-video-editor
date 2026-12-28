@@ -17,6 +17,12 @@
 |---|---|---|
 | AndroidX Media3 (ExoPlayer, Transformer, Effect, Common, UI) | 1.11.2 | Apache 2.0 |
 
+## ধাপ ৫-এ ব্যবহৃত
+| জিনিস | Version | Licence |
+|---|---|---|
+| AndroidX Room (runtime ও compiler) | 2.8.5 | Apache 2.0 |
+| KSP (build-time code generation) | 2.3.15 | Apache 2.0 |
+
 বাংলা ASR এখনো যুক্ত হয়নি: sherpa-onnx, whisper.cpp ও ASR model
 যোগ করার আগে প্রতিটির version, licence ও আকার যাচাই করতে হবে।
 আগে থাকা অব্যবহৃত whisper-android dependency সরিয়ে দেওয়া হয়েছে,
