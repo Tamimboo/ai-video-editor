@@ -206,15 +206,6 @@ fun AiScreen() {
         }
     }
 
-    // OpenRouter: auto-show the model list when a key is saved.
-    LaunchedEffect(providerId) {
-        if (providerId == "openrouter" && store.hasKey() &&
-            providerModels.isEmpty() && !busy
-        ) {
-            fetchModels()
-        }
-    }
-
     fun loadSilence(current: Project): Pair<List<SilenceRange>, List<Long>> {
         val file = File(context.filesDir, "footage-index-${current.id}.json")
         if (!file.exists()) return emptyList<SilenceRange>() to emptyList()
