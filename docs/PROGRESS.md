@@ -80,7 +80,7 @@
 - Cloud CI-তে সব unit test পাস; PR #5 merge হয়েছে
   (Tamim-এর অনুমতিতে, 2026-12-28)।
 
-## ধাপ ৫ — চলছে
+## ধাপ ৫ — সম্পন্ন
 - Tamim ধাপ ৫ শুরু করার অনুমতি দিয়েছেন (2026-12-28)।
 - Project tab: নতুন project, video import (metadata: duration,
   resolution, rotation, bitrate, mime), thumbnail তৈরি ও সংরক্ষণ।
@@ -90,9 +90,27 @@
   permission সংরক্ষণ হয়।
 
 পরীক্ষিত:
+- Cloud CI সফল; PR #6 merge হয়েছে (Tamim-এর অনুমতিতে)।
+- Oppo A95-এ video import কাজ করেছে (Tamim, 2026-12-28)।
+  Preview/Export tab-এ তখন project দেখাত না, কারণ ওগুলো ছিল
+  ধাপ ২-এর আলাদা পরীক্ষার screen।
+
+অপরীক্ষিত:
+- অ্যাপ বন্ধ করে আবার খুললে project থেকে যাওয়া (আলাদা করে
+  নিশ্চিত করা হয়নি)।
+- HDR/VFR video-র metadata।
+
+## ধাপ ৬ — চলছে
+- Tamim ধাপ ৬ শুরু করার অনুমতি দিয়েছেন (2026-12-28)।
+- Preview tab এখন saved project-এর timeline চালায়
+  (ExoPlayer playlist, play/pause/seek, আলাদা music player)।
+- Export tab একই RenderPlan থেকে 720p/1080p export করে,
+  progress ও cancelসহ; ফল gallery-র Movies/AIVideoEditor-এ যায়।
+- নতুন library নেই (Media3 আগেরটাই)।
+
+পরীক্ষিত:
 - Cloud CI-তে test ও APK build (PR-এর CI ফল দেখো)।
 
 অপরীক্ষিত:
-- Oppo A95-এ import, thumbnail দেখা, অ্যাপ বন্ধ করে আবার খুললে
-  project থেকে যাওয়া।
-- HDR/VFR video-র metadata ঠিক আসা কি না।
+- Oppo A95-এ project preview চলা ও export ফল preview-র সঙ্গে মেলা।
+- একাধিক clip পরপর মসৃণ চলা, music sync।
