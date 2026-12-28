@@ -23,9 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.aivideoeditor.app.spikes.BanglaAsrSpikeScreen
-import com.aivideoeditor.app.spikes.ExportSpikeScreen
-import com.aivideoeditor.app.spikes.PreviewSpikeScreen
 import com.aivideoeditor.app.spikes.SpikeLogStore
+import com.aivideoeditor.app.ui.ProjectExportScreen
+import com.aivideoeditor.app.ui.ProjectPreviewScreen
 import com.aivideoeditor.app.ui.ProjectScreen
 
 class MainActivity : ComponentActivity() {
@@ -70,8 +70,8 @@ class MainActivity : ComponentActivity() {
                         }
                         when (selectedTab) {
                             0 -> ProjectScreen()
-                            1 -> PreviewSpikeScreen()
-                            2 -> ExportSpikeScreen()
+                            1 -> ProjectPreviewScreen()
+                            2 -> ProjectExportScreen()
                             3 -> BanglaAsrSpikeScreen()
                         }
                     }
