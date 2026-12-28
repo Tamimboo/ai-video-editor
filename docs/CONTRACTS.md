@@ -96,3 +96,13 @@ Key ফোনে encrypted; কোড/APK/log-এ নয়। Transcript, summa
 - বাংলা ASR এখনো যুক্ত হয়নি; ধাপ ১০-এর আগে model/library
   যাচাই করে ফোনে পরীক্ষা করতে হবে।
 - 4 GB RAM / Android 8 ফোনে কোনো পরীক্ষা হয়নি।
+
+
+## AI agent plan format (ধাপ ১১)
+মডেল শুধু JSON plan দেয়:
+`{"stage","summary","actions":[{"tool","args","reason","confidence"}],"questions":[]}`
+Tool নাম: cut_range, split_clip, move_clip, trim_clip,
+delete_clip, set_speed, add_transition, add_music, add_captions,
+apply_look, set_transform, set_audio, set_caption_text।
+প্রতিটি tool একই TimelineCommand-এ বদলায়; engine-এর atomic
+validation-ই শেষ কথা। বিস্তারিত `docs/AI_AGENT.md`।

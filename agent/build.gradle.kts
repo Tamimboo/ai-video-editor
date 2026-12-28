@@ -17,5 +17,6 @@ android {
 }
 
 dependencies {
+    implementation(project(":core-timeline"))
     testImplementation(libs.junit)
 }
