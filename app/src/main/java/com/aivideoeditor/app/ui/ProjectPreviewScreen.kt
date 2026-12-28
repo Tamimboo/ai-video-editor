@@ -86,7 +86,7 @@ fun ProjectPreviewScreen(compact: Boolean = false) {
                     durationMs = plan.durationMs
                     engine.load(plan)
                     status = if (plan.durationMs <= 0L) {
-                        "Project খালি। Media থেকে video যোগ করো।"
+                        "এখনো ভিডিও নেই। নিচে Media বোতাম চেপে ＋ ভিডিও যোগ করো।"
                     } else {
                         "Project: ${project.name}, মোট ${(plan.durationMs / 1000)} সেকেন্ড। Play চাপো।"
                     }

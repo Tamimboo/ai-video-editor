@@ -72,7 +72,7 @@ fun ProjectScreen(onOpenEditor: () -> Unit = {}) {
                 "$message Project: ${loaded.name}, clip ${loaded.tracks.sumOf { it.clips.size }}টি, " +
                     "মোট ${(loaded.durationMs / 1000)} সেকেন্ড।"
             } else {
-                "কোনো project নেই। নতুন project বানাও।"
+                "কোনো project নেই। উপরের ＋ বোতামে নতুন Project তৈরি করো।"
             }
             busy = false
         }
@@ -109,11 +109,23 @@ fun ProjectScreen(onOpenEditor: () -> Unit = {}) {
         Text("তোমার video project", style = MaterialTheme.typography.bodySmall)
         Text(status, style = MaterialTheme.typography.bodyMedium)
 
+        // UI fix round: creating a project must be impossible to miss.
+        Button(
+            enabled = !busy,
+            onClick = { showNewSheet = true },
+            modifier = Modifier.fillMaxWidth().height(64.dp),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+        ) {
+            Text(
+                "＋  নতুন Project তৈরি করো",
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+        Text(
+            "নতুন ভিডিও বানাতে উপরের বোতাম চাপো। নাম, ratio আর resolution বেছে নিলেই Editor খুলবে।",
+            style = MaterialTheme.typography.bodySmall,
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                enabled = !busy,
-                onClick = { showNewSheet = true },
-            ) { Text("+ New Project") }
             Button(
                 enabled = !busy && project != null,
                 onClick = onOpenEditor,
@@ -192,7 +204,7 @@ fun ProjectScreen(onOpenEditor: () -> Unit = {}) {
         if (showNewSheet) {
             AlertDialog(
                 onDismissRequest = { showNewSheet = false },
-                title = { Text("New Project") },
+                title = { Text("নতুন Project তৈরি করো") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
@@ -259,7 +271,7 @@ fun ProjectScreen(onOpenEditor: () -> Unit = {}) {
                             reload("নতুন project তৈরি।")
                             onOpenEditor()
                         }
-                    }) { Text("CREATE PROJECT") }
+                    }) { Text("Project তৈরি করো") }
                 },
                 dismissButton = {
                     OutlinedButton(onClick = { showNewSheet = false }) { Text("বাতিল") }

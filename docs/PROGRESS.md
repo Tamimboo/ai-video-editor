@@ -509,3 +509,9 @@
   empty plan; preview aspect/timecode guard zero values; repository
   callbacks on main thread also protect Timeline/AI/Subtitle/
   Export screens that update state from loadLatest.
+
+## UI fix round (2026-12-28, Tamim phone feedback)
+- Tamim: redesign much better and installs, but +/Project create option was hard to find, and all tools were crammed into one menu (only AI separate).
+- Fix: big full-width "＋ নতুন Project তৈরি করো" button + clearer sheet/CREATE label; editor opens on Media panel with "＋ ভিডিও যোগ করো"; empty preview tells user to tap Media.
+- Every bottom-toolbar tool now opens ONLY its own panel: Media (import + clip list), Audio (music/voice/volume/fade/ducking/beat), Text (text/sticker), Graphics (templates/shape/chart/keyframe/brand/Lottie), Effects, Transition, Colour, Subtitle, AI, Export, More; Timeline panel = clip edit + Style Packs. Timeline tracks stay visible above each panel.
+- shadcn used as design inspiration only (queried via connected shadcn MCP): clean hierarchy, rounded corners, subtle borders, consistent spacing translated to Compose Material3 dark theme; no web code copied.

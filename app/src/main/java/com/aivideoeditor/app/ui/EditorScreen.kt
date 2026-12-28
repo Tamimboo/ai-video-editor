@@ -1,6 +1,7 @@
 package com.aivideoeditor.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,8 +34,8 @@ import androidx.compose.ui.unit.dp
  * Existing feature screens are reused as panels so nothing is lost.
  */
 @Composable
-fun EditorScreen(onBack: () -> Unit) {
-    var tool by remember { mutableStateOf("Timeline") }
+fun EditorScreen(onBack: () -> Unit, startTool: String = "Media") {
+    var tool by remember { mutableStateOf(startTool) }
     val tools = listOf(
         "Timeline" to "▦",
         "Media" to "▣",
@@ -52,13 +53,13 @@ fun EditorScreen(onBack: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0B1220)),
+            .background(Color(0xFF0F172A)),
     ) {
         // Top bar: back, name, export.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF111C30))
+                .background(Color(0xFF192134))
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -88,14 +89,15 @@ fun EditorScreen(onBack: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(0.62f),
-            color = Color(0xFF0F1930),
+            color = Color(0xFF141E33),
         ) {
+            // UI fix round: every tool opens ONLY its own menu/panel.
             when (tool) {
                 "Subtitle" -> AnalysisScreen()
                 "AI" -> AiScreen()
                 "Export" -> ProjectExportScreen()
                 "More" -> SettingsScreen()
-                else -> TimelineScreen()
+                else -> TimelineScreen(panel = tool)
             }
         }
 
@@ -103,7 +105,7 @@ fun EditorScreen(onBack: () -> Unit) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF111C30))
+                .background(Color(0xFF192134))
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 6.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -111,8 +113,12 @@ fun EditorScreen(onBack: () -> Unit) {
             for ((label, icon) in tools) {
                 val selected = tool == label
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (selected) Color(0xFF2563EB) else Color(0xFF1B2A47),
+                    shape = RoundedCornerShape(16.dp),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (selected) Color(0xFF3B82F6) else Color(0x14FFFFFF),
+                    ),
+                    color = if (selected) Color(0xFF2563EB) else Color(0xFF1E293B),
                     onClick = { tool = label },
                 ) {
                     Column(
