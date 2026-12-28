@@ -500,7 +500,7 @@ internal object MiniJsonLike {
                             'r' -> sb.append('\r')
                             't' -> sb.append('\t')
                             'b' -> sb.append('\b')
-                            'f' -> sb.append('')
+                            'f' -> sb.append('\u000C')
                             'u' -> {
                                 require(pos + 4 <= text.length) { "bad unicode" }
                                 sb.append(text.substring(pos, pos + 4).toInt(16).toChar())
