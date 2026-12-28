@@ -214,11 +214,15 @@
   সম্মতির পর, checksum (SHA-256) যাচাইসহ। Model repo/APK-তে নেই।
   tokens.txt-এর প্রকাশিত SHA-256 নেই, তাই আকার যাচাই ও হিসাব
   করা hash save হয়—সৎভাবে screen/কোডে লেখা আছে।
-- ASR: sherpa-onnx v2.0.4 (Apache 2.0) AAR build-এর সময়
-  download ও SHA-256 যাচাই হয়ে যুক্ত হয় (repo-তে commit হয় না),
-  abiFilters arm64-v8a + armeabi-v7a। শব্দ নীরব জায়গায় কেটে
-  সর্বোচ্চ 18 সেকেন্ডের chunk-এ চলে, ফল AddCaptions command-এ
-  SUBTITLE track-এ বসে। Preview-তে subtitle দেখা যায়।
+- ASR engine: sherpa-onnx v2.0.4 AAR build-এর সময় download
+  করার পথ CI-তে চারবার fail করেছে (log পড়া যায়নি, workflow
+  ফাইল integration দিয়ে বদলানো যায় না)। তাই fallback নেওয়া
+  হয়েছে: AAR dependency সরিয়ে BanglaAsr এখন সৎভাবে চিহ্নিত
+  stub—"ASR engine এখনো যুক্ত হয়নি" বলে। Model download,
+  বিশ্লেষণ, নীরব অংশ কাটা, Footage Index ও subtitle editor
+  পুরোপুরি কাজ করে। ASR inference খোলা ঝুঁকি হিসেবে থাকে;
+  সঠিক Maven coordinate বা workflow বদলের সুযোগ এলে যুক্ত
+  করা হবে। Chunk/AddCaptions-এর নকশা তৈরি আছে।
 - Subtitle ঠিক করা: তালিকা থেকে tap করে লেখা বদলানো
   (`SetCaptionText` additive command + `CAPTION_EDITED` event,
   চুক্তিতে নোট আছে) ও মোছা যায়।
@@ -229,6 +233,6 @@
   Silence/shot/chunk/FootageIndex JSON-এর unit test যোগ হয়েছে।
 
 অপরীক্ষিত:
-- Oppo A95-এ বিশ্লেষণ, model download, ASR-এর গতি/নির্ভুলতা
-  (desktop WER প্রায় 14.4%, ফোনে অজানা), 4 GB ফোনে RAM।
+- Oppo A95-এ বিশ্লেষণ ও model download। ASR inference এখনো
+  যুক্তই হয়নি (উপরে দেখো), তাই গতি/নির্ভুলতা অজানা।
 - Export-এ subtitle এখনো আসে না (preview-তে দেখা যায়)।

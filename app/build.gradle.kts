@@ -14,11 +14,6 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
-        // Step 10: sherpa-onnx AAR ships native libs; keep the APK
-        // to the two ARM ABIs our phones use.
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-        }
     }
 
     signingConfigs {
@@ -58,10 +53,10 @@ android {
 }
 
 dependencies {
-    // Step 10: sherpa-onnx v2.0.4 (Apache 2.0). The AAR is fetched
-    // and SHA-256-verified at build time into app/libs (below);
-    // never committed to the repo.
-    implementation(files("libs/sherpa-onnx-static-link-onnxruntime-2.0.4.aar"))
+    // Step 10 fallback: no sherpa-onnx AAR dependency. The
+    // build-time AAR fetch failed CI four times, so Bangla ASR
+    // inference is a clearly-marked stub for now (see BanglaAsr.kt
+    // and docs/PROGRESS.md); model download stays.
     implementation(project(":core-timeline"))
     implementation(project(":media"))
     implementation(project(":analysis"))
@@ -87,45 +82,3 @@ dependencies {
 }
 
 
-// Step 10: fetch the sherpa-onnx AAR once per checkout and verify
-// its SHA-256 against the digest published on the GitHub release
-// (k2-fsa/sherpa-onnx v2.0.4, verified 2026-12-28). The AAR is a
-// build input only; it is gitignored and never committed. (The
-// GitHub integration cannot edit workflow files, so this lives in
-// the build script instead of CI YAML; curl is used because it is
-// present on CI runners and handles release redirects reliably.)
-val sherpaAar = file("libs/sherpa-onnx-static-link-onnxruntime-2.0.4.aar")
-val sherpaSha256 = "0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087"
-fun sha256Of(target: java.io.File): String {
-    val digest = java.security.MessageDigest.getInstance("SHA-256")
-    target.inputStream().use { input ->
-        val buffer = ByteArray(64 * 1024)
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            digest.update(buffer, 0, read)
-        }
-    }
-    return digest.digest().joinToString("") { byte ->
-        "%02x".format(byte.toInt() and 0xFF)
-    }
-}
-if (!sherpaAar.exists() || sha256Of(sherpaAar) != sherpaSha256) {
-    sherpaAar.parentFile.mkdirs()
-    val process = ProcessBuilder(
-        "curl", "-fL", "--retry", "3",
-        "-o", sherpaAar.absolutePath,
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/" +
-            "v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar",
-    ).redirectErrorStream(true).start()
-    val output = process.inputStream.bufferedReader().readText()
-    val exitCode = process.waitFor()
-    System.err.println("sherpa-onnx AAR curl exit=$exitCode")
-    System.err.println(output.takeLast(2000))
-    check(exitCode == 0) { "sherpa-onnx AAR download failed (curl $exitCode)" }
-    val actual = sha256Of(sherpaAar)
-    System.err.println("sherpa-onnx AAR size=${sherpaAar.length()} sha256=$actual")
-    check(actual == sherpaSha256) {
-        "sherpa-onnx AAR checksum mismatch: $actual"
-    }
-}

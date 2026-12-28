@@ -362,16 +362,17 @@ fun AnalysisScreen() {
         Text(
             "Model: SayedShaun/bangla-zipformer-onnx (int8, প্রায় 74 MB), " +
                 "licence CC BY-SA 4.0, কৃতিত্ব SayedShaun-এর। " +
-                "Engine: sherpa-onnx v2.0.4, Apache 2.0। " +
-                "Model APK-তে নেই, একবার download হবে, তারপর offline চলবে। " +
-                "Desktop পরীক্ষায় ভুলের হার প্রায় 14.4%; ফোনে এখনো পরীক্ষা হয়নি, " +
-                "তাই subtitle ঠিক করার ব্যবস্থা আছে।",
+                "Model APK-তে নেই, একবার download হবে। " +
+                "সৎ কথা: লেখা বানানোর ASR engine এখনো যুক্ত হয়নি " +
+                "(build সমস্যায় আটকে আছে), তাই model download হলেও " +
+                "auto subtitle এখনই হবে না; subtitle নিজে লিখে " +
+                "যোগ/ঠিক করা যাবে।",
             style = MaterialTheme.typography.bodySmall,
         )
         if (modelReady) {
             Text("Model তৈরি আছে।")
             Button(enabled = !busy && project != null, onClick = { runAsr() }) {
-                Text("বাংলা subtitle বানাও")
+                Text("বাংলা subtitle বানাও (engine বাকি)")
             }
         } else {
             Button(enabled = !busy, onClick = { showDownloadConsent = true }) {

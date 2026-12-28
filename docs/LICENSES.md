@@ -29,7 +29,7 @@
 ## ধাপ ১০-এ ব্যবহৃত (2026-12-28 যাচাই)
 | জিনিস | Version | Licence |
 |---|---|---|
-| sherpa-onnx (Android AAR, build-এ download, repo-তে নয়) | 2.0.4 | Apache 2.0 |
+| sherpa-onnx (পরিকল্পিত ASR engine, এখনো যুক্ত হয়নি—CI AAR পথ fail) | 2.0.4 | Apache 2.0 |
 | SayedShaun/bangla-zipformer-onnx int8 model (user download, APK-তে নয়) | revision d3698b7 | CC BY-SA 4.0 |
 
 Model-এর কৃতিত্ব: SayedShaun। CC BY-SA 4.0 মানে কৃতিত্ব দিতে হবে
