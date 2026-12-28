@@ -101,6 +101,8 @@ Tools (use ONLY these; times are milliseconds on the timeline):
 - set_caption_text {clipId, text}
 - add_mg_title {trackId, text, subtext, startMs, durationMs} motion-graphics title on overlay track
 - add_lower_third {trackId, text (name), subtext (role), startMs, durationMs}
+- add_shape {trackId, shape (rect|circle|line|triangle|star), text, startMs, durationMs}
+- add_chart {trackId, text (title), chartData (comma numbers from user only), startMs, durationMs}
 Never touch locked clips. Never invent clip ids, track ids, prices or claims.
 """
 
@@ -321,19 +323,39 @@ object PlanParser {
                 actor, reason, confidence,
             )
             "set_caption_text" -> SetCaptionText(str(args, "clipId"), str(args, "text"), actor, reason, confidence)
-            "add_mg_title", "add_lower_third" -> {
+            "add_mg_title", "add_lower_third", "add_shape", "add_chart" -> {
                 val isLower = tool == "add_lower_third"
                 val duration = (args["durationMs"] as? Number)?.toLong()
                     ?: if (isLower) 4_000L else 3_000L
                 require(duration in 500L..30_000L) { "durationMs 500..30000 হতে হবে" }
-                val text = str(args, "text")
-                require(text.isNotBlank()) { "text ফাঁকা হতে পারবে না" }
+                val text = args["text"] as? String ?: ""
+                require(text.isNotBlank() || tool == "add_shape") {
+                    "text ফাঁকা হতে পারবে না"
+                }
+                val chartData = args["chartData"] as? String ?: ""
+                if (tool == "add_chart") {
+                    require(
+                        com.aivideoeditor.timeline.Mg2.parseChartData(chartData)
+                            .isNotEmpty(),
+                    ) { "chartData-তে সংখ্যা লাগবে (ব্যবহারকারীর দেওয়া)" }
+                }
+                val shapeKind = args["shape"] as? String ?: "rect"
+                require(
+                    shapeKind in com.aivideoeditor.timeline.Mg2.shapeKinds,
+                ) { "অজানা shape: $shapeKind" }
                 val params = MgParams(
-                    templateId = if (isLower) MgTemplates.LOWER_THIRD else MgTemplates.TITLE,
+                    templateId = when (tool) {
+                        "add_lower_third" -> MgTemplates.LOWER_THIRD
+                        "add_shape" -> MgTemplates.SHAPE
+                        "add_chart" -> MgTemplates.CHART
+                        else -> MgTemplates.TITLE
+                    },
                     text = text,
                     subtext = args["subtext"] as? String ?: "",
                     position = if (isLower) "lower" else "center",
                     durationMs = duration,
+                    shapeKind = shapeKind,
+                    chartData = chartData,
                 )
                 val clipId = idGen()
                 val scene = MgTemplates.buildScene("scene-$clipId", params)
@@ -469,6 +491,67 @@ object FakePlanner {
                                 mgSceneJson = MgSceneJson.encode(scene, params),
                             ),
                             CreatedBy.AI, "lower third", 0.9,
+                        ),
+                    )
+                }
+            }
+            "chart" in text || "গ্রাফ" in text -> {
+                val overlay = project.tracks.firstOrNull { it.type == TrackType.OVERLAY }
+                val data = instruction.substringAfter(":", "").trim()
+                if (overlay == null) questions += "Overlay track নেই।"
+                else if (com.aivideoeditor.timeline.Mg2.parseChartData(data).isEmpty()) {
+                    questions += "Chart-এর সংখ্যা দাও, যেমন: chart: 10,25,18"
+                } else {
+                    val params = MgParams(
+                        templateId = MgTemplates.CHART, text = "Chart",
+                        chartData = data, durationMs = 4_000L,
+                    )
+                    val clipId = idGen()
+                    val scene = MgTemplates.buildScene("scene-$clipId", params)
+                    add(
+                        "add_chart", "Bar chart: $data",
+                        AddClip(
+                            overlay.id,
+                            Clip(
+                                id = clipId, sourceId = "mg", sourceInMs = 0L,
+                                sourceOutMs = 4_000L, startMs = 0L,
+                                createdBy = CreatedBy.AI, text = "Chart",
+                                motionGraphicsSceneId = scene.id,
+                                mgSceneJson = MgSceneJson.encode(scene, params),
+                            ),
+                            CreatedBy.AI, "chart", 0.9,
+                        ),
+                    )
+                }
+            }
+            "shape" in text || "তারা" in text || "বৃত্ত" in text -> {
+                val overlay = project.tracks.firstOrNull { it.type == TrackType.OVERLAY }
+                if (overlay == null) questions += "Overlay track নেই।"
+                else {
+                    val kind = when {
+                        "তারা" in text || "star" in text -> "star"
+                        "বৃত্ত" in text || "circle" in text -> "circle"
+                        "ত্রিভুজ" in text || "triangle" in text -> "triangle"
+                        else -> "rect"
+                    }
+                    val params = MgParams(
+                        templateId = MgTemplates.SHAPE, shapeKind = kind,
+                        durationMs = 3_000L,
+                    )
+                    val clipId = idGen()
+                    val scene = MgTemplates.buildScene("scene-$clipId", params)
+                    add(
+                        "add_shape", "Shape: $kind",
+                        AddClip(
+                            overlay.id,
+                            Clip(
+                                id = clipId, sourceId = "mg", sourceInMs = 0L,
+                                sourceOutMs = 3_000L, startMs = 0L,
+                                createdBy = CreatedBy.AI, text = kind,
+                                motionGraphicsSceneId = scene.id,
+                                mgSceneJson = MgSceneJson.encode(scene, params),
+                            ),
+                            CreatedBy.AI, "shape", 0.9,
                         ),
                     )
                 }

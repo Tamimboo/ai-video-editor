@@ -60,6 +60,13 @@ import com.aivideoeditor.timeline.CommandResult
 import com.aivideoeditor.timeline.CreatedBy
 import com.aivideoeditor.timeline.DefaultTimelineEngine
 import com.aivideoeditor.timeline.BuiltInStylePacks
+import com.aivideoeditor.app.analysis.FootageAnalysis
+import com.aivideoeditor.app.analysis.MediaAnalysis
+import com.aivideoeditor.timeline.BrandKit
+import com.aivideoeditor.timeline.Mg2
+import com.aivideoeditor.timeline.MgEasing
+import com.aivideoeditor.timeline.MgKeyframe
+import com.aivideoeditor.timeline.MgLottieLayer
 import com.aivideoeditor.timeline.MgParams
 import com.aivideoeditor.timeline.MgSceneJson
 import com.aivideoeditor.timeline.MgTemplates
@@ -120,6 +127,22 @@ fun TimelineScreen() {
     var mgColorArgb by remember { mutableStateOf(0xFFFFFFFFL) }
     var mgPosition by remember { mutableStateOf("center") }
     var mgDurationMs by remember { mutableLongStateOf(3_000L) }
+    // Step 15 MG2/MG3 panel state.
+    var mgShapeKind by remember { mutableStateOf("rect") }
+    var mgShapeSize by remember { mutableFloatStateOf(0.28f) }
+    var mgCorner by remember { mutableFloatStateOf(0.08f) }
+    var mgChartData by remember { mutableStateOf("10,25,18,30") }
+    var mgMaskKind by remember { mutableStateOf("none") }
+    var kfLayerId by remember { mutableStateOf("main") }
+    var kfProperty by remember { mutableStateOf("scale") }
+    var kfValue by remember { mutableFloatStateOf(1.2f) }
+    var kfEasing by remember { mutableStateOf(MgEasing.EASE_IN_OUT) }
+    var brandLogo by remember { mutableStateOf("") }
+    var trackPoints by remember { mutableStateOf<List<Mg2.TrackPoint>>(emptyList()) }
+    var trackX by remember { mutableFloatStateOf(0.5f) }
+    var trackY by remember { mutableFloatStateOf(0.5f) }
+    var beatMarkersMs by remember { mutableStateOf<List<Long>>(emptyList()) }
+    var mediaUris by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val voiceRecorder = remember { VoiceRecorderHolder() }
 
     fun applyCommand(command: TimelineCommand, successMessage: String) {
@@ -198,8 +221,16 @@ fun TimelineScreen() {
             return
         }
         val text = mgText.trim()
-        if (text.isEmpty()) {
+        if (text.isEmpty() && mgTemplateId != MgTemplates.SHAPE &&
+            mgTemplateId != MgTemplates.CHART
+        ) {
             status = "Graphics-এর লেখা আগে লেখো।"
+            return
+        }
+        if (mgTemplateId == MgTemplates.CHART &&
+            Mg2.parseChartData(mgChartData).isEmpty()
+        ) {
+            status = "Chart-এর সংখ্যা লেখো, যেমন 10,25,18"
             return
         }
         var start = playheadMs
@@ -216,6 +247,9 @@ fun TimelineScreen() {
         val params = MgParams(
             templateId = mgTemplateId, text = text, subtext = mgSubtext.trim(),
             colorArgb = mgColorArgb, position = mgPosition, durationMs = mgDurationMs,
+            shapeKind = mgShapeKind, shapeSizeFraction = mgShapeSize.toDouble(),
+            cornerFraction = mgCorner.toDouble(), chartData = mgChartData,
+            maskKind = mgMaskKind,
         )
         val clipId = UUID.randomUUID().toString()
         val scene = MgTemplates.buildScene("scene-$clipId", params)
@@ -244,7 +278,9 @@ fun TimelineScreen() {
             return
         }
         val text = mgText.trim()
-        if (text.isEmpty()) {
+        if (text.isEmpty() && mgTemplateId != MgTemplates.SHAPE &&
+            mgTemplateId != MgTemplates.CHART
+        ) {
             status = "Graphics-এর লেখা ফাঁকা হতে পারবে না।"
             return
         }
@@ -252,6 +288,9 @@ fun TimelineScreen() {
             templateId = mgTemplateId, text = text, subtext = mgSubtext.trim(),
             colorArgb = mgColorArgb, position = mgPosition,
             durationMs = clip.durationMs,
+            shapeKind = mgShapeKind, shapeSizeFraction = mgShapeSize.toDouble(),
+            cornerFraction = mgCorner.toDouble(), chartData = mgChartData,
+            maskKind = mgMaskKind,
         )
         val scene = MgTemplates.buildScene(
             clip.motionGraphicsSceneId ?: "scene-${clip.id}", params,
@@ -281,7 +320,93 @@ fun TimelineScreen() {
         mgColorArgb = params.colorArgb
         mgPosition = params.position
         mgDurationMs = params.durationMs
+        mgShapeKind = params.shapeKind
+        mgShapeSize = params.shapeSizeFraction.toFloat()
+        mgCorner = params.cornerFraction.toFloat()
+        mgChartData = params.chartData
+        mgMaskKind = params.maskKind
+        kfLayerId = decoded.first.layers.firstOrNull()?.id ?: "main"
         status = "Graphics-এর তথ্য panel-এ আনা হয়েছে। বদলে \"বদলাও\" চাপো।"
+    }
+
+    /** Step 15: apply an edited scene to the selected MG clip. */
+    fun applyEditedScene(
+        transform: (com.aivideoeditor.timeline.MgScene) ->
+            com.aivideoeditor.timeline.MgScene,
+        success: String,
+    ) {
+        val clip = project?.let { p -> selectedClipId?.let { p.clipById(it) } }
+        val decoded = MgSceneJson.decode(clip?.mgSceneJson)
+        if (clip == null || decoded == null) {
+            status = "আগে timeline থেকে একটা Graphics clip বেছে নাও।"
+            return
+        }
+        try {
+            val edited = transform(decoded.first)
+            applyCommand(
+                SetMgScene(
+                    clipId = clip.id,
+                    mgSceneJson = MgSceneJson.encode(edited, decoded.second),
+                    text = clip.text ?: decoded.second.text,
+                    actor = CreatedBy.USER, reason = "mg2 edit",
+                ),
+                success,
+            )
+        } catch (e: IllegalArgumentException) {
+            status = "হয়নি: ${e.message}"
+        }
+    }
+
+    fun addKeyframeAtPlayhead() {
+        val clip = project?.let { p -> selectedClipId?.let { p.clipById(it) } }
+            ?: run {
+                status = "আগে Graphics clip বেছে নাও।"
+                return
+            }
+        val localMs = (playheadMs - clip.startMs).coerceIn(0L, clip.durationMs)
+        applyEditedScene(
+            { scene ->
+                Mg2.upsertKeyframe(
+                    scene, kfLayerId,
+                    MgKeyframe(localMs, kfProperty, kfValue.toDouble(), kfEasing),
+                )
+            },
+            "Keyframe যোগ হয়েছে ${localMs}ms-এ ($kfProperty=$kfValue)। Preview চালিয়ে দেখো।",
+        )
+    }
+
+    fun detectBeats() {
+        val current = project ?: return
+        val music = current.tracks.firstOrNull { it.type == TrackType.MUSIC }
+            ?.clips?.firstOrNull()
+        val uriString = music?.let { mediaUris[it.sourceId] }
+        if (music == null || uriString == null) {
+            status = "আগে music যোগ করো, তারপর beat খোঁজো।"
+            return
+        }
+        status = "Music বিশ্লেষণ হচ্ছে…"
+        Thread {
+            val decoded = MediaAnalysis.decodeAudioMono(
+                context, android.net.Uri.parse(uriString),
+            )
+            val beats = if (decoded == null) {
+                emptyList()
+            } else {
+                val windows = FootageAnalysis.rmsWindows(
+                    decoded.samples, decoded.sampleRate, windowMs = 50L,
+                )
+                Mg2.detectBeats(windows, windowMs = 50L)
+                    .map { it + music.startMs }
+            }
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                beatMarkersMs = beats
+                status = if (beats.isEmpty()) {
+                    "Beat পাওয়া যায়নি (music খুব শান্ত হতে পারে)।"
+                } else {
+                    "${beats.size}টা beat marker ruler-এ দেখা যাচ্ছে (লাল দাগ)।"
+                }
+            }
+        }.start()
     }
 
     fun onAudioAdded(
@@ -387,6 +512,83 @@ fun TimelineScreen() {
         }
     }
 
+    val lottieLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        Thread {
+            val json = try {
+                context.contentResolver.openInputStream(uri)
+                    ?.bufferedReader()?.readText()
+            } catch (e: Exception) {
+                null
+            }
+            val info = json?.let { Mg2.parseLottieInfo(it) }
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (info == null) {
+                    status = "এটা ঠিক Lottie JSON নয়।"
+                } else {
+                    val current = project
+                    val overlay = current?.tracks
+                        ?.firstOrNull { it.type == TrackType.OVERLAY }
+                    if (current == null || overlay == null) {
+                        status = "আগে project বানাও।"
+                    } else {
+                        val duration = info.durationMs.coerceIn(1_000L, 15_000L)
+                        var start = playheadMs
+                        var moved = true
+                        while (moved) {
+                            moved = false
+                            for (clip in overlay.clips) {
+                                if (start < clip.endMs &&
+                                    start + duration > clip.startMs
+                                ) {
+                                    start = clip.endMs
+                                    moved = true
+                                }
+                            }
+                        }
+                        val params = MgParams(
+                            templateId = MgTemplates.TITLE, text = info.name,
+                            durationMs = duration,
+                        )
+                        val scene = com.aivideoeditor.timeline.MgScene(
+                            id = "lottie-${System.nanoTime()}",
+                            templateId = "lottie-placeholder",
+                            durationMs = duration,
+                            layers = listOf(
+                                MgLottieLayer(
+                                    id = "lottie", sourceId = info.name,
+                                    xFraction = 0.25, yFraction = 0.25,
+                                    widthFraction = 0.5, heightFraction = 0.5,
+                                ),
+                            ),
+                        )
+                        val clipId = UUID.randomUUID().toString()
+                        applyCommand(
+                            AddClip(
+                                trackId = overlay.id,
+                                clip = Clip(
+                                    id = clipId, sourceId = "lottie",
+                                    sourceInMs = 0L, sourceOutMs = duration,
+                                    startMs = start, createdBy = CreatedBy.USER,
+                                    text = info.name,
+                                    motionGraphicsSceneId = scene.id,
+                                    mgSceneJson = MgSceneJson.encode(scene, params),
+                                ),
+                                actor = CreatedBy.USER, reason = "lottie placeholder",
+                            ),
+                            "Lottie \"${info.name}\" যোগ হয়েছে: ${info.layerCount} layer, " +
+                                "${info.frameRate}fps। এখন placeholder দেখাবে, " +
+                                "আসল render পরে।",
+                        )
+                        selectedClipId = clipId
+                    }
+                }
+            }
+        }.start()
+    }
+
     LaunchedEffect(Unit) {
         repository.loadLatest { loaded, media ->
             project = loaded
@@ -398,6 +600,7 @@ fun TimelineScreen() {
                 playheadMs = AiSharedState.playheadMs
             }
             mediaNames = media.associate { it.id to it.displayName }
+            mediaUris = media.associate { it.id to it.uriString }
             status = if (loaded != null) {
                 "Project: ${loaded.name}। Clip-এ tap করে বেছে নাও, টেনে সরাও।"
             } else {
@@ -530,6 +733,16 @@ fun TimelineScreen() {
                                     modifier = Modifier.offset(x = (sec * pxPerSecond).dp),
                                 )
                                 sec += stepSec
+                            }
+                            // Step 15 beat markers (red ticks).
+                            for (beatMs in beatMarkersMs) {
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = (beatMs / 1000f * pxPerSecond).dp)
+                                        .width(2.dp)
+                                        .height(28.dp)
+                                        .background(Color.Red),
+                                )
                             }
                         }
 
@@ -1194,6 +1407,58 @@ fun TimelineScreen() {
                 }
             }
         }
+        if (mgTemplateId == MgTemplates.SHAPE) {
+            Text("আকৃতি বেছে নাও:", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val shapes = listOf(
+                    "rect" to "আয়ত", "circle" to "বৃত্ত", "line" to "লাইন",
+                    "triangle" to "ত্রিভুজ", "star" to "তারা",
+                )
+                for ((value, label) in shapes) {
+                    if (mgShapeKind == value) {
+                        Button(onClick = {}) { Text("✓ $label") }
+                    } else {
+                        OutlinedButton(onClick = { mgShapeKind = value }) {
+                            Text(label)
+                        }
+                    }
+                }
+            }
+            Text(
+                "মাপ: ${(mgShapeSize * 100).roundToInt()}%",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Slider(
+                value = mgShapeSize, onValueChange = { mgShapeSize = it },
+                valueRange = 0.05f..0.9f,
+            )
+            Text(
+                "কোণ গোল: ${(mgCorner * 100).roundToInt()}%",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Slider(
+                value = mgCorner, onValueChange = { mgCorner = it },
+                valueRange = 0f..0.5f,
+            )
+        }
+        if (mgTemplateId == MgTemplates.CHART) {
+            OutlinedTextField(
+                value = mgChartData, onValueChange = { mgChartData = it },
+                label = { Text("Chart-এর সংখ্যা (যেমন 10,25,18,30)") },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+            )
+        }
+        Text("Mask (scene কেটে দেখানো):", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val masks = listOf("none" to "নেই", "rect" to "আয়ত", "circle" to "বৃত্ত")
+            for ((value, label) in masks) {
+                if (mgMaskKind == value) {
+                    Button(onClick = {}) { Text("✓ $label") }
+                } else {
+                    OutlinedButton(onClick = { mgMaskKind = value }) { Text(label) }
+                }
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { addGraphics() }) { Text("Graphics যোগ করো") }
             OutlinedButton(onClick = { loadSelectedGraphics() }) {
@@ -1202,8 +1467,220 @@ fun TimelineScreen() {
             OutlinedButton(onClick = { updateSelectedGraphics() }) { Text("বদলাও") }
         }
         Text(
-            "Preview-তে fade/slide animation দেখা যাবে; export-এ স্থির ছবি " +
-                "হিসেবে বসবে (animation export ধাপ ১৫)।",
+            "Preview-তে animation দেখা যাবে; export-এও প্রতি 100ms-এ " +
+                "ধাপে ধাপে animation বসবে, তাই দুটো প্রায় মিলবে।",
+            style = MaterialTheme.typography.bodySmall,
+        )
+
+        // ---- Step 15: keyframe / camera / tracking / brand / beat ----
+        Text(
+            "Keyframe editor (বাছাই করা Graphics clip-এর জন্য):",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            "আগে Graphics clip বেছে \"বাছাই করা Graphics আনো\" চাপো, " +
+                "playhead যেখানে keyframe চাও সেখানে রাখো।",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        val selectedScene = MgSceneJson.decode(selectedClip?.mgSceneJson)?.first
+        if (selectedScene != null) {
+            Text("Layer বেছে নাও:", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (layer in selectedScene.layers) {
+                    if (kfLayerId == layer.id) {
+                        Button(onClick = {}) { Text("✓ ${layer.id}") }
+                    } else {
+                        OutlinedButton(onClick = { kfLayerId = layer.id }) {
+                            Text(layer.id)
+                        }
+                    }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val props = listOf(
+                "offsetX" to "X সরানো", "offsetY" to "Y সরানো",
+                "scale" to "মাপ", "rotation" to "ঘোরানো", "opacity" to "স্বচ্ছতা",
+            )
+            for ((value, label) in props) {
+                if (kfProperty == value) {
+                    Button(onClick = {}) { Text("✓ $label") }
+                } else {
+                    OutlinedButton(onClick = {
+                        kfProperty = value
+                        kfValue = when (value) {
+                            "scale", "opacity" -> 1f
+                            "rotation" -> 45f
+                            else -> 0.2f
+                        }
+                    }) { Text(label) }
+                }
+            }
+        }
+        val kfRange = when (kfProperty) {
+            "scale" -> 0.05f..3f
+            "rotation" -> -360f..360f
+            "opacity" -> 0f..1f
+            else -> -1f..1f
+        }
+        Text("মান: $kfValue", style = MaterialTheme.typography.bodySmall)
+        Slider(
+            value = kfValue.coerceIn(kfRange.start, kfRange.endInclusive),
+            onValueChange = { kfValue = it },
+            valueRange = kfRange,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val easings = listOf(
+                MgEasing.LINEAR to "Linear", MgEasing.EASE_IN to "Ease-in",
+                MgEasing.EASE_OUT to "Ease-out",
+                MgEasing.EASE_IN_OUT to "Ease-in-out", MgEasing.BOUNCE to "Bounce",
+            )
+            for ((value, label) in easings) {
+                if (kfEasing == value) {
+                    Button(onClick = {}) { Text("✓ $label") }
+                } else {
+                    OutlinedButton(onClick = { kfEasing = value }) { Text(label) }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { addKeyframeAtPlayhead() }) {
+                Text("Playhead-এ keyframe দাও")
+            }
+            OutlinedButton(onClick = {
+                applyEditedScene(
+                    { scene ->
+                        Mg2.withCamera(
+                            scene,
+                            listOf(
+                                MgKeyframe(0L, "scale", 1.0, MgEasing.EASE_IN_OUT),
+                                MgKeyframe(
+                                    scene.durationMs, "scale", 1.25,
+                                    MgEasing.EASE_IN_OUT,
+                                ),
+                                MgKeyframe(0L, "offsetX", 0.0, MgEasing.EASE_IN_OUT),
+                                MgKeyframe(
+                                    scene.durationMs, "offsetX", -0.05,
+                                    MgEasing.EASE_IN_OUT,
+                                ),
+                            ),
+                        )
+                    },
+                    "2.5D camera zoom বসেছে। Preview চালিয়ে দেখো।",
+                )
+            }) { Text("2.5D camera zoom") }
+        }
+        if (selectedScene != null) {
+            val layerFrames = selectedScene.layers
+                .firstOrNull { it.id == kfLayerId }?.keyframes ?: emptyList()
+            if (layerFrames.isEmpty()) {
+                Text("এই layer-এ keyframe নেই।", style = MaterialTheme.typography.bodySmall)
+            }
+            for (frame in layerFrames.sortedBy { it.atMs }) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "${frame.atMs}ms ${frame.property}=${frame.value} ${frame.easing}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedButton(onClick = {
+                        applyEditedScene(
+                            { scene ->
+                                Mg2.removeKeyframe(
+                                    scene, kfLayerId, frame.property, frame.atMs,
+                                )
+                            },
+                            "Keyframe মুছে গেছে।",
+                        )
+                    }) { Text("মুছো") }
+                }
+            }
+        }
+
+        Text(
+            "Manual tracking (নিজে point দাও, ML নয়):",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            "Playhead রেখে X/Y ঠিক করে point যোগ করো; Graphics ওই পথে চলবে। " +
+                "Point: ${trackPoints.size}টা",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text("X: ${(trackX * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall)
+        Slider(value = trackX, onValueChange = { trackX = it }, valueRange = 0f..1f)
+        Text("Y: ${(trackY * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall)
+        Slider(value = trackY, onValueChange = { trackY = it }, valueRange = 0f..1f)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                val clip = selectedClip
+                if (clip == null) {
+                    status = "আগে Graphics clip বেছে নাও।"
+                } else {
+                    val localMs = (playheadMs - clip.startMs)
+                        .coerceIn(0L, clip.durationMs)
+                    trackPoints = trackPoints + Mg2.TrackPoint(
+                        localMs, trackX.toDouble(), trackY.toDouble(),
+                    )
+                    status = "Tracking point যোগ হয়েছে ${localMs}ms-এ।"
+                }
+            }) { Text("Point যোগ করো") }
+            Button(onClick = {
+                applyEditedScene(
+                    { scene ->
+                        Mg2.applyManualTrack(scene, kfLayerId, trackPoints, 0.5, 0.5)
+                    },
+                    "Manual tracking বসেছে। Preview চালিয়ে দেখো।",
+                )
+            }) { Text("Tracking বসাও") }
+            OutlinedButton(onClick = { trackPoints = emptyList() }) {
+                Text("Point মুছো")
+            }
+        }
+
+        Text("Brand kit:", style = MaterialTheme.typography.bodyMedium)
+        OutlinedTextField(
+            value = brandLogo, onValueChange = { brandLogo = it },
+            label = { Text("Logo / channel-এর নাম") },
+            modifier = Modifier.fillMaxWidth(), singleLine = true,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                val kit = BrandKit(
+                    primaryColorArgb = mgColorArgb, logoText = brandLogo.trim(),
+                )
+                context.getSharedPreferences("brand_kit", android.content.Context.MODE_PRIVATE)
+                    .edit().putString("kit", kit.toJson()).apply()
+                status = "Brand kit save হয়েছে (রং + logo নাম)।"
+            }) { Text("Brand kit save") }
+            OutlinedButton(onClick = {
+                val saved = context.getSharedPreferences(
+                    "brand_kit", android.content.Context.MODE_PRIVATE,
+                ).getString("kit", null)
+                val kit = BrandKit.fromJson(saved)
+                if (kit == null) {
+                    status = "Save করা brand kit নেই।"
+                } else {
+                    mgColorArgb = kit.primaryColorArgb
+                    brandLogo = kit.logoText
+                    mgText = kit.logoText
+                    status = "Brand kit panel-এ বসেছে। Graphics যোগ করলেই ব্যবহার হবে।"
+                }
+            }) { Text("Brand kit ব্যবহার") }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { detectBeats() }) {
+                Text("Music-এর beat খোঁজো")
+            }
+            OutlinedButton(onClick = { lottieLauncher.launch(arrayOf("*/*")) }) {
+                Text("Lottie JSON আনো")
+            }
+        }
+        Text(
+            "Beat marker ruler-এ লাল দাগ; cut ওই জায়গায় রাখলে তালে মিলবে। " +
+                "Lottie এখন শুধু তথ্য পড়ে placeholder দেখায়, render হয় না।",
             style = MaterialTheme.typography.bodySmall,
         )
 

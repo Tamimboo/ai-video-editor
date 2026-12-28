@@ -133,3 +133,19 @@ validation-ই শেষ কথা। বিস্তারিত `docs/AI_AGENT
   সীমা `EffectPresets`-এ। MG template যোগ: mg1-ad-problem,
   mg1-ad-solution, mg1-ad-cta।
 - AI tool যোগ: `set_style_pack`, `set_effects`।
+
+## ধাপ ১৫-এর additive সংযোজন
+- `MgEasing.BOUNCE` যোগ; keyframe property তালিকা:
+  offsetX, offsetY, scale, rotation, opacity, grow (chart)।
+  মানের সীমা `Mg2.isValidKeyframe`-এ।
+- `MgScene.maskKind` (none|rect|circle) ও
+  `MgScene.cameraKeyframes` (2.5D camera scale/offset);
+  `MgShapeLayer.cornerFraction`; `MgParams`-এ shapeKind,
+  shapeSizeFraction, cornerFraction, chartData, maskKind।
+  সব default-সহ, পুরনো scene JSON পড়তে সমস্যা নেই।
+- MG template যোগ: mg2-shape, mg3-bar-chart। Lottie layer
+  JSON পড়া যায়, render placeholder (সৎভাবে চিহ্নিত)।
+- AI tool যোগ: `add_shape`, `add_chart` (chart-এর সংখ্যা
+  শুধু ব্যবহারকারীর দেওয়া)।
+- Export MG animation stepped 100ms (লম্বা overlay-তে ধাপ
+  বড়); preview-র সঙ্গে প্রায় মেলে, frame-perfect নয়।
