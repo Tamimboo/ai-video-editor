@@ -1,0 +1,129 @@
+package com.aivideoeditor.agent
+
+import com.aivideoeditor.timeline.BuiltInStylePacks
+import com.aivideoeditor.timeline.Clip
+import com.aivideoeditor.timeline.CommandResult
+import com.aivideoeditor.timeline.CreatedBy
+import com.aivideoeditor.timeline.DefaultTimelineEngine
+import com.aivideoeditor.timeline.Project
+import com.aivideoeditor.timeline.Track
+import com.aivideoeditor.timeline.TrackType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AgentCoreTest {
+    private fun project(locked: Boolean = false): Project {
+        val clip = Clip(
+            id = "c1", sourceId = "m1", sourceInMs = 0L, sourceOutMs = 60_000L,
+            startMs = 0L, locked = locked,
+        )
+        return Project(
+            id = "p1", name = "Test",
+            tracks = listOf(
+                Track("v1", TrackType.VIDEO, clips = listOf(clip)),
+                Track("s1", TrackType.SUBTITLE),
+                Track("mu1", TrackType.MUSIC),
+            ),
+        )
+    }
+
+    @Test
+    fun parserStripsFencesAndMapsTools() {
+        val plan = PlanParser.parse(
+            """
+            এখানে plan:
+            ```json
+            {"stage":"Fine","summary":"speed","actions":[
+              {"tool":"set_speed","args":{"clipId":"c1","speed":1.5},"reason":"fast","confidence":0.9},
+              {"tool":"add_captions","args":{"trackId":"s1","captions":[{"text":"হ্যালো","startMs":0,"endMs":2000}]},"confidence":0.8}
+            ],"questions":[]}
+            ```
+            """.trimIndent(),
+        ) { "id1" }
+        assertEquals(2, plan.commands.size)
+        assertTrue(plan.parseErrors.isEmpty())
+    }
+
+    @Test
+    fun unknownToolAndBadArgsAreParseErrorsNotCommands() {
+        val plan = PlanParser.parse(
+            """{"stage":"Rough","summary":"","actions":[
+              {"tool":"hack_everything","args":{},"confidence":0.99},
+              {"tool":"set_speed","args":{"clipId":"c1"},"confidence":0.9}
+            ],"questions":[]}""",
+        )
+        assertEquals(0, plan.commands.size)
+        assertEquals(2, plan.parseErrors.size)
+    }
+
+    @Test
+    fun invalidRoundAppliesNothing() {
+        val engine = DefaultTimelineEngine()
+        val plan = PlanParser.parse(
+            """{"stage":"Rough","summary":"","actions":[
+              {"tool":"set_speed","args":{"clipId":"c1","speed":1.5},"confidence":0.9},
+              {"tool":"delete_clip","args":{"clipId":"missing"},"confidence":0.9}
+            ],"questions":[]}""",
+        )
+        val result = engine.applyRound(project(), plan.commands, "round1")
+        assertTrue(result is CommandResult.Rejected)
+    }
+
+    @Test
+    fun lockedClipAndLowConfidenceAreRejected() {
+        val engine = DefaultTimelineEngine()
+        val lockedPlan = PlanParser.parse(
+            """{"actions":[{"tool":"set_speed","args":{"clipId":"c1","speed":2},"confidence":0.9}]}""",
+        )
+        assertTrue(engine.applyRound(project(locked = true), lockedPlan.commands, "r") is CommandResult.Rejected)
+
+        val lowPlan = PlanParser.parse(
+            """{"actions":[{"tool":"set_speed","args":{"clipId":"c1","speed":2},"confidence":0.3}]}""",
+        )
+        assertTrue(engine.applyRound(project(), lowPlan.commands, "r") is CommandResult.Rejected)
+    }
+
+    @Test
+    fun fakePlannerCutsSilenceFromTheEnd() {
+        val plan = FakePlanner.plan(
+            "নীরব অংশ কাটো", project(),
+            silence = listOf(SilenceRange(1_000L, 2_000L), SilenceRange(5_000L, 7_000L)),
+        )
+        assertEquals(2, plan.commands.size)
+        val engine = DefaultTimelineEngine()
+        val result = engine.applyRound(project(), plan.commands, "round-silence")
+        assertTrue(result is CommandResult.Applied)
+        val applied = (result as CommandResult.Applied).project
+        assertEquals(57_000L, applied.durationMs)
+        // One undo reverts the whole AI round.
+        assertEquals(60_000L, engine.undo(applied)?.durationMs)
+    }
+
+    @Test
+    fun fakePlannerSpeedAndUnknownInstruction() {
+        val speed = FakePlanner.plan("speed 1.5 করো", project())
+        assertEquals(1, speed.commands.size)
+        val unknown = FakePlanner.plan("সিনেমার মতো বানাও", project())
+        assertTrue(unknown.commands.isEmpty())
+        assertTrue(unknown.questions.isNotEmpty())
+    }
+
+    @Test
+    fun criticFlagsLowConfidenceAndDocumentaryCuts() {
+        val plan = PlanParser.parse(
+            """{"actions":[{"tool":"cut_range","args":{"trackId":"v1","fromMs":0,"toMs":5000},"confidence":0.4}]}""",
+        )
+        val issues = RuleCritic.review(plan, project(), BuiltInStylePacks.documentary)
+        assertTrue(issues.size >= 2)
+    }
+
+    @Test
+    fun promptContainsIdsToolsAndHardRules() {
+        val prompt = AgentPrompt.build("ছোট করো", project(), BuiltInStylePacks.documentary)
+        assertTrue(prompt.contains("c1"))
+        assertTrue(prompt.contains("cut_range"))
+        assertTrue(prompt.contains("meaning"))
+        assertTrue(CreatedBy.AI.name == "AI")
+    }
+}

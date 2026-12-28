@@ -11,7 +11,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.aivideoeditor.app.spikes.SpikeLogStore
+import com.aivideoeditor.app.ui.AiScreen
 import com.aivideoeditor.app.ui.AnalysisScreen
 import com.aivideoeditor.app.ui.ProjectExportScreen
 import com.aivideoeditor.app.ui.ProjectPreviewScreen
@@ -38,7 +39,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 val context = LocalContext.current
                 var selectedTab by remember { mutableIntStateOf(0) }
-                val tabs = listOf("Project", "Timeline", "Preview", "Export", "Subtitle")
+                val tabs = listOf("Project", "Timeline", "Preview", "Export", "Subtitle", "AI")
 
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -60,7 +61,7 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
-                        TabRow(selectedTabIndex = selectedTab) {
+                        ScrollableTabRow(selectedTabIndex = selectedTab) {
                             tabs.forEachIndexed { index, title ->
                                 Tab(
                                     selected = selectedTab == index,
@@ -75,6 +76,7 @@ class MainActivity : ComponentActivity() {
                             2 -> ProjectPreviewScreen()
                             3 -> ProjectExportScreen()
                             4 -> AnalysisScreen()
+                            5 -> AiScreen()
                         }
                     }
                 }

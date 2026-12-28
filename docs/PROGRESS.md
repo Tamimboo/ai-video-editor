@@ -201,7 +201,7 @@
 - Music/voice clip-এর মাঝে ফাঁক থাকলে preview sync আনুমানিক
   (playlist পরপর চলে); export-এ sequence-ও পরপর বসে।
 
-## ধাপ ১০ — চলছে
+## ধাপ ১০ — সম্পন্ন (PR #11 merge)
 - নতুন **Subtitle** tab (আগের Bangla ASR spike screen-এর জায়গায়):
   প্রথম video clip বিশ্লেষণ করে নীরব অংশ, কথার অংশ ও shot
   বদলের সম্ভাব্য সময় বের করে (Footage Index JSON ফাইলে save হয়)।
@@ -236,3 +236,37 @@
 - Oppo A95-এ বিশ্লেষণ ও model download। ASR inference এখনো
   যুক্তই হয়নি (উপরে দেখো), তাই গতি/নির্ভুলতা অজানা।
 - Export-এ subtitle এখনো আসে না (preview-তে দেখা যায়)।
+
+
+## ধাপ ১১ — চলছে
+- নতুন **AI** tab: provider preset (Gemini, OpenRouter, OpenAI,
+  Groq, Together, DeepSeek) + Custom API (নাম, base URL, key,
+  model, extra headers)। Base URL 2026-12-28 যাচাই করা, সব
+  OpenAI-compatible chat completions। Test connection-এ model
+  তালিকা আনার চেষ্টা হয়।
+- API key Android Keystore AES-GCM encrypted হয়ে ফোনে থাকে;
+  code/APK/log-এ নয়। Antigravity login নেই।
+- Agent core (`:agent`, pure Kotlin): prompt-এ project সারাংশ,
+  Style Pack নিয়ম ও tool schema; মডেল শুধু JSON plan দেয়।
+  Parser code fence সহ্য করে, tool-গুলোকে একই TimelineCommand-এ
+  বদলায়। Engine পুরো round atomic যাচাই করে—ভুল/locked/
+  কম confidence হলে কিছুই প্রয়োগ হয় না। Apply/Reject ও এক
+  Undo-তে পুরো round ফেরত।
+- Critic: দ্বিতীয় model call + local rule critic, সমস্যা
+  Apply-এর আগে দেখা যায়। সম্মতির পরই সারাংশ provider-এর কাছে
+  যায় (নাম দেখিয়ে); video ফাইল যায় না।
+- Offline test mode key ছাড়া pipeline পরীক্ষার জন্য
+  (নীরব অংশ কাটো, speed, mono/warm/cool, fade, volume, ঘোরাও)।
+- ৩০টি test instruction ও পাসের মানদণ্ড `docs/AI_AGENT.md`-তে।
+- AbsentMotion থেকে আইডিয়া শুধু (নিজের কোড); কিছু copy হয়নি।
+- নতুন library নেই (HttpURLConnection, Keystore)।
+
+পরীক্ষিত:
+- Cloud CI-তে test ও APK build (PR-এর CI ফল দেখো)।
+  Parser, বাতিল (ভুল/locked/কম confidence), offline planner,
+  critic ও prompt-এর unit test যোগ হয়েছে।
+
+অপরীক্ষিত:
+- আসল API key দিয়ে provider connection, plan-এর মান, critic
+  call—Tamim-এর ফোনে key দিয়ে পরীক্ষা বাকি।
+- ৩০ instruction-এর ৮০% মানদণ্ড এখনো মাপা হয়নি।
