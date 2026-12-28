@@ -426,3 +426,47 @@
   tracking-এর চেহারা, beat marker-এর নির্ভুলতা, stepped
   export animation-এর মসৃণতা ও export সময় — Tamim-এর
   Oppo A95-এ পরীক্ষা বাকি। Lottie render হয় না।
+
+## ধাপ ১৬ — Optimization, privacy, licence, release (শেষ ধাপ)
+- নতুন "আরও" tab: Low-RAM/Proxy mode (4.5 GB বা কম RAM-এ
+  নিজে থেকে চালু), preview মাপ cap 480/540/720/1080p
+  (ExoPlayer track selector-এ বসে), export মান কম/মাঝারি/বেশি
+  (Media3 VideoEncoderSettings bitrate, API 2026-12-28 যাচাই),
+  cache/thumbnail/model-এর মাপ ও cache পরিষ্কার বোতাম
+  (project/model মোছা হয় না), Log Share (ফোন, Android, RAM,
+  version, শেষ log; API key কখনো নয়), help, privacy ও
+  licence তালিকা app-এর ভেতরেই।
+- প্রথমবার app খুললে Bengali help dialog (সব tab-এর পরিচিতি)।
+- Version 1.0.0 (versionCode 16)। Adaptive icon (play চিহ্ন +
+  timeline bar, নিজের আঁকা vector)। Release build-এ R8 minify
+  + shrinkResources ও keep rules; CI আগের মতো debug APK বানায়,
+  stable debug keystore-এর ব্যবস্থা আগের মতোই (Secrets থাকলে
+  update install চলবে)। Signed store release এখনো হয়নি।
+- `docs/PRIVACY.md` (বাংলা+English), `docs/TESTING.md`
+  (Oppo A95 পুরো checklist, 4 GB/Android 8 পরিকল্পনা, ১০
+  মিনিট export ও ৩০ নির্দেশের MVP মানদণ্ড), README হালনাগাদ।
+- Timeline clip row এখনো সাধারণ scroll row (lazy নয়);
+  50 clip-এর মসৃণতা ফোনে পরীক্ষা বাকি।
+
+পরীক্ষিত:
+- Cloud CI-তে test/lint/APK (PR-এর CI ফল দেখো)।
+
+অপরীক্ষিত:
+- ফোনে সবকিছু: Tamim পুরো app একবারে পরীক্ষা করে ফল জানাবে।
+- Release (R8) build CI-তে চলে না, তাই অপরীক্ষিত।
+
+## সব ১৬ ধাপের চূড়ান্ত অবস্থা (2026-12-28)
+ধাপ ১–১৬-এর কোড main-এ merge করা (ধাপ ১৬ PR merge হলে)।
+জানা সীমাবদ্ধতা, সৎভাবে:
+- বাংলা ASR inference এখনো যুক্ত হয়নি (sherpa-onnx AAR পথ CI-তে
+  ৪ বার fail; model download ও subtitle editor কাজ করে, auto
+  subtitle stub বার্তা দেয়)।
+- Lottie শুধু placeholder (আসল render হয় না)।
+- Dissolve আসল দুই-clip মেশানো নয়, fade-এর কাছাকাছি।
+- Export-এ MG animation প্রতি 100ms ধাপে বসে (পুরো মসৃণ নয়);
+  Shake/Grain export approximation।
+- আসল API key দিয়ে AI plan-এর মান অপরীক্ষিত; ৩০ নির্দেশের
+  ৮০% ও ১০ মিনিট export মানদণ্ড এখনো মাপা হয়নি।
+- ধাপ ৬–১৬ ফোনে অপরীক্ষিত; 4 GB/Android 8 ফোনে কিছুই
+  পরীক্ষা হয়নি। Repo public; main branch protection ও stable
+  keystore Secrets আছে কি না যাচাই হয়নি।

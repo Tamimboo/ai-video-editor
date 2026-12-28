@@ -116,7 +116,11 @@ fun ProjectExportScreen() {
         status = "${widthPx}×${heightPx} export চলছে…"
         engine.start(
             plan = plan,
-            settings = ExportSettings(heightPx = heightPx, widthPx = widthPx),
+            settings = ExportSettings(
+                heightPx = heightPx,
+                widthPx = widthPx,
+                videoBitrateBps = AppSettings.exportBitrateBps(context, widthPx, heightPx),
+            ),
             outputFile = outFile,
             onCompleted = { file ->
                 val saved = saveToGallery(file, heightPx)
