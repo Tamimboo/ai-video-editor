@@ -170,51 +170,7 @@ fun AiScreen() {
         }.toMap(),
     )
 
-    /** Save current config+key, then GET /models (test + list). */
-    fun fetchModels() {
-        store.save(config(), apiKeyInput.ifBlank { null })
-        hasKey = store.hasKey()
-        apiKeyInput = ""
-        val key = store.apiKey()
-        if (key.isNullOrBlank()) {
-            testOk = false
-            testResult = "আগে API key দাও।"
-            return
-        }
-        busy = true
-        testResult = null
-        status = "Model তালিকা আনা হচ্ছে…"
-        val cfg = config()
-        executor.execute {
-            val result = AiClient(cfg, key).listProviderModels()
-            mainHandler.post {
-                busy = false
-                result.fold(
-                    onSuccess = { list ->
-                        providerModels = list
-                        testOk = true
-                        val freeCount = list.count { it.isFree }
-                        testResult = "✓ Connection সফল — ${list.size}টি model" +
-                            if (freeCount > 0) " ($freeCountটি Free)" else ""
-                        status = "Model বেছে নাও, tap করলেই save হবে।"
-                    },
-                    onFailure = {
-                        testOk = false
-                        testResult = "✕ Connection ব্যর্থ: ${it.message}"
-                    },
-                )
-            }
-        }
-    }
-
-    // OpenRouter: auto-show the model list when a key is saved.
-    LaunchedEffect(providerId) {
-        if (providerId == "openrouter" && store.hasKey() &&
-            providerModels.isEmpty() && !busy
-        ) {
-            fetchModels()
-        }
-    }
+    fun fetchModels() { }
 
     fun loadSilence(current: Project): Pair<List<SilenceRange>, List<Long>> {
         val file = File(context.filesDir, "footage-index-${current.id}.json")
@@ -670,7 +626,124 @@ fun AiScreen() {
             }
 
             if (providerId == "openrouter") {
-                Text("openrouter")
+                // Key only -> live model list.
+                OutlinedTextField(
+                    value = apiKeyInput, onValueChange = { apiKeyInput = it },
+                    label = {
+                        Text(
+                            if (hasKey) {
+                                "OpenRouter API key (save আছে, বদলাতে নতুন লেখো)"
+                            } else {
+                                "OpenRouter API key বসাও"
+                            },
+                        )
+                    },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    enabled = !busy,
+                    onClick = { fetchModels() },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text(if (busy) "আনা হচ্ছে…" else "Model তালিকা আনো / Test করো")
+                }
+                if (model.isNotBlank()) {
+                    Text(
+                        "বাছাই করা model: $model",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF93C5FD),
+                    )
+                }
+                if (providerModels.isNotEmpty()) {
+                    OutlinedTextField(
+                        value = modelSearch, onValueChange = { modelSearch = it },
+                        label = { Text("Model খোঁজো") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = onlyFree,
+                            onClick = { onlyFree = !onlyFree },
+                            label = { Text("শুধু Free") },
+                        )
+                        FilterChip(
+                            selected = !onlyFree,
+                            onClick = { onlyFree = false },
+                            label = { Text("সব model") },
+                        )
+                    }
+                    val visible = ProviderModels.filter(
+                        providerModels, modelSearch, onlyFree,
+                    )
+                    Text(
+                        "${visible.size}টি model (Free আগে)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF94A3B8),
+                    )
+                    for (item in visible.take(60)) {
+                        val selected = model == item.id
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (selected) Color(0xFF1E3A8A) else Color(0xFF192134),
+                                )
+                                .border(
+                                    if (selected) 2.dp else 1.dp,
+                                    if (selected) Color(0xFF60A5FA) else Color(0x1AFFFFFF),
+                                    RoundedCornerShape(14.dp),
+                                )
+                                .clickable {
+                                    model = item.id
+                                    store.save(config(), null)
+                                    status = "Model save হয়েছে: ${item.name}"
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        (if (selected) "✓ " else "") + item.name,
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                    )
+                                    Text(
+                                        item.id,
+                                        color = Color(0xFF94A3B8),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                    )
+                                }
+                                if (item.isFree) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(Color(0xFF059669))
+                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                    ) {
+                                        Text(
+                                            "Free",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelSmall,
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        item.priceLabel(),
+                                        color = Color(0xFF94A3B8),
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             } else {
                 // Custom API: summary card + step-by-step wizard.
                 if (customStep == 0) {
