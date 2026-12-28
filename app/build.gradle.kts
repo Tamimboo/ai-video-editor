@@ -92,7 +92,8 @@ dependencies {
 // (k2-fsa/sherpa-onnx v2.0.4, verified 2026-12-28). The AAR is a
 // build input only; it is gitignored and never committed. (The
 // GitHub integration cannot edit workflow files, so this lives in
-// the build script instead of CI YAML.)
+// the build script instead of CI YAML; curl is used because it is
+// present on CI runners and handles release redirects reliably.)
 val sherpaAar = file("libs/sherpa-onnx-static-link-onnxruntime-2.0.4.aar")
 val sherpaSha256 = "0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087"
 fun sha256Of(target: java.io.File): String {
@@ -111,46 +112,17 @@ fun sha256Of(target: java.io.File): String {
 }
 if (!sherpaAar.exists() || sha256Of(sherpaAar) != sherpaSha256) {
     sherpaAar.parentFile.mkdirs()
-    var lastError: Exception? = null
-    var downloaded = false
-    for (attempt in 1..3) {
-        try {
-            var url = java.net.URI(
-                "https://github.com/k2-fsa/sherpa-onnx/releases/download/" +
-                    "v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar",
-            ).toURL()
-            var redirects = 0
-            while (true) {
-                val connection = url.openConnection() as java.net.HttpURLConnection
-                connection.instanceFollowRedirects = false
-                connection.connectTimeout = 30_000
-                connection.readTimeout = 120_000
-                connection.setRequestProperty("User-Agent", "ai-video-editor-build")
-                val code = connection.responseCode
-                if (code in 300..399) {
-                    val location = connection.getHeaderField("Location")
-                        ?: error("redirect without Location")
-                    connection.disconnect()
-                    url = java.net.URI(location).toURL()
-                    redirects++
-                    check(redirects <= 5) { "too many redirects" }
-                    continue
-                }
-                check(code in 200..299) { "AAR download HTTP $code" }
-                connection.inputStream.use { input ->
-                    sherpaAar.outputStream().use { output -> input.copyTo(output) }
-                }
-                connection.disconnect()
-                break
-            }
-            downloaded = true
-            break
-        } catch (e: Exception) {
-            lastError = e
-            System.err.println("sherpa-onnx AAR download attempt $attempt failed: $e")
-        }
-    }
-    check(downloaded) { "sherpa-onnx AAR download failed: $lastError" }
+    val process = ProcessBuilder(
+        "curl", "-fL", "--retry", "3",
+        "-o", sherpaAar.absolutePath,
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/" +
+            "v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar",
+    ).redirectErrorStream(true).start()
+    val output = process.inputStream.bufferedReader().readText()
+    val exitCode = process.waitFor()
+    System.err.println("sherpa-onnx AAR curl exit=$exitCode")
+    System.err.println(output.takeLast(2000))
+    check(exitCode == 0) { "sherpa-onnx AAR download failed (curl $exitCode)" }
     val actual = sha256Of(sherpaAar)
     System.err.println("sherpa-onnx AAR size=${sherpaAar.length()} sha256=$actual")
     check(actual == sherpaSha256) {
