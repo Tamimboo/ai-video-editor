@@ -77,7 +77,7 @@ class ExoPlayerPreviewEngine(
         val cap = AppSettings.previewCapPx(context)
         val selector = DefaultTrackSelector(context).apply {
             setParameters(
-                buildUponParameters().setMaxVideoSize(cap * 16 / 9, cap),
+                buildUponParameters().setMaxVideoSize(cap * 16 / 9, cap).build(),
             )
         }
         ExoPlayer.Builder(context).setTrackSelector(selector).build()
