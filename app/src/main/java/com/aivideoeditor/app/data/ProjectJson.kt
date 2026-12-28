@@ -29,6 +29,7 @@ object ProjectJson {
         root.put("widthPx", project.widthPx)
         root.put("heightPx", project.heightPx)
         root.put("frameRate", project.frameRate)
+        project.stylePackId?.let { root.put("stylePackId", it) }
         root.put("createdAtEpochMs", project.createdAtEpochMs)
         root.put("updatedAtEpochMs", project.updatedAtEpochMs)
         val tracks = JSONArray()
@@ -61,6 +62,7 @@ object ProjectJson {
         c.put("locked", clip.locked)
         clip.text?.let { c.put("text", it) }
         clip.motionGraphicsSceneId?.let { c.put("motionGraphicsSceneId", it) }
+        clip.mgSceneJson?.let { c.put("mgSceneJson", it) }
         clip.transitionIn?.let { tr ->
             c.put(
                 "transitionIn",
@@ -144,6 +146,7 @@ object ProjectJson {
             widthPx = root.optInt("widthPx", 1920),
             heightPx = root.optInt("heightPx", 1080),
             frameRate = root.optDouble("frameRate", 30.0),
+            stylePackId = root.optString("stylePackId").takeIf { it.isNotEmpty() },
             tracks = tracks,
             createdAtEpochMs = root.optLong("createdAtEpochMs", 0L),
             updatedAtEpochMs = root.optLong("updatedAtEpochMs", 0L),
@@ -212,6 +215,7 @@ object ProjectJson {
             text = c.optString("text").takeIf { it.isNotEmpty() },
             captionWords = words,
             motionGraphicsSceneId = c.optString("motionGraphicsSceneId").takeIf { it.isNotEmpty() },
+            mgSceneJson = c.optString("mgSceneJson").takeIf { it.isNotEmpty() },
         )
     }
 }

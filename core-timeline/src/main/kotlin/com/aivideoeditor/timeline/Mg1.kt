@@ -1,0 +1,525 @@
+package com.aivideoeditor.timeline
+
+import kotlin.math.pow
+
+/**
+ * Step 13 MG1: original motion-graphics templates (title, lower
+ * third, word-highlight subtitles, fade, slide). Ideas only were
+ * taken from studying other editors (bottom property panels,
+ * preset lists with parameters); all code and templates here are
+ * our own. A scene is JSON stored on the overlay clip
+ * ([Clip.mgSceneJson]); preview evaluates it per frame with
+ * [MgEvaluator], export burns a static frame of it (animated
+ * export is step 15).
+ *
+ * Bengali text is animated by whole word so conjuncts never break;
+ * Android/Compose text layout does the shaping.
+ */
+
+data class MgParams(
+    val templateId: String = MgTemplates.TITLE,
+    val text: String = "",
+    val subtext: String = "",
+    val colorArgb: Long = 0xFFFFFFFF,
+    /** "top" | "center" | "bottom" | "lower" */
+    val position: String = "center",
+    val durationMs: Long = 3_000L,
+)
+
+data class MgTemplateInfo(
+    val id: String,
+    val nameBn: String,
+    val descriptionBn: String,
+    val defaultPosition: String,
+    val defaultDurationMs: Long,
+)
+
+object MgTemplates {
+    const val TITLE = "mg1-title"
+    const val LOWER_THIRD = "mg1-lower-third"
+    const val WORD_HIGHLIGHT = "mg1-word-highlight"
+    const val FADE_TEXT = "mg1-fade-text"
+    const val SLIDE_TEXT = "mg1-slide-text"
+
+    /** Preset list shown in the Graphics panel (parameter panel below it). */
+    val all: List<MgTemplateInfo> = listOf(
+        MgTemplateInfo(TITLE, "Title (শিরোনাম)", "বড় শিরোনাম, fade + হালকা slide", "center", 3_000L),
+        MgTemplateInfo(LOWER_THIRD, "Lower Third (নাম/পরিচিতি)", "নিচে নাম ও পরিচিতি, পাশ থেকে slide", "lower", 4_000L),
+        MgTemplateInfo(WORD_HIGHLIGHT, "Word Highlight Subtitle", "শব্দে শব্দে রং বদলে subtitle", "bottom", 3_000L),
+        MgTemplateInfo(FADE_TEXT, "Fade Text", "লেখা ধীরে আসে, ধীরে যায়", "center", 3_000L),
+        MgTemplateInfo(SLIDE_TEXT, "Slide Text", "লেখা নিচ থেকে উঠে আসে", "bottom", 3_000L),
+    )
+
+    fun info(id: String): MgTemplateInfo = all.firstOrNull { it.id == id } ?: all.first()
+
+    private fun anchorY(position: String): Double = when (position) {
+        "top" -> 0.16
+        "center" -> 0.5
+        "lower" -> 0.78
+        else -> 0.85 // bottom, above Shorts UI safe area edge
+    }
+
+    /** Builds the scene for [params]; keyframes drive fade/slide. */
+    fun buildScene(sceneId: String, params: MgParams): MgScene {
+        val duration = params.durationMs.coerceAtLeast(500L)
+        val fadeIn = minOf(400L, duration / 4)
+        val fadeOutStart = duration - minOf(400L, duration / 4)
+        val y = anchorY(params.position)
+        val layers = mutableListOf<MgLayer>()
+
+        fun fadeKeyframes(): List<MgKeyframe> = listOf(
+            MgKeyframe(0L, "opacity", 0.0, MgEasing.EASE_OUT),
+            MgKeyframe(fadeIn, "opacity", 1.0, MgEasing.EASE_OUT),
+            MgKeyframe(fadeOutStart, "opacity", 1.0, MgEasing.EASE_IN),
+            MgKeyframe(duration, "opacity", 0.0, MgEasing.EASE_IN),
+        )
+
+        when (params.templateId) {
+            LOWER_THIRD -> {
+                // Accent bar + name + subtext, sliding in from the left.
+                val slide = listOf(
+                    MgKeyframe(0L, "offsetX", -0.35, MgEasing.EASE_OUT),
+                    MgKeyframe(500L, "offsetX", 0.0, MgEasing.EASE_OUT),
+                    MgKeyframe(fadeOutStart, "offsetX", 0.0, MgEasing.EASE_IN),
+                    MgKeyframe(duration, "offsetX", -0.35, MgEasing.EASE_IN),
+                )
+                layers += MgShapeLayer(
+                    id = "bar", shape = "rect", colorArgb = params.colorArgb,
+                    xFraction = 0.06, yFraction = y - 0.055,
+                    widthFraction = 0.012, heightFraction = 0.11,
+                    keyframes = fadeKeyframes() + slide,
+                )
+                layers += MgTextLayer(
+                    id = "name", text = params.text, sizeFraction = 0.055,
+                    colorArgb = params.colorArgb, anchorXFraction = 0.10,
+                    anchorYFraction = y - 0.02, animateByWord = false,
+                    keyframes = fadeKeyframes() + slide,
+                )
+                if (params.subtext.isNotBlank()) {
+                    layers += MgTextLayer(
+                        id = "sub", text = params.subtext, sizeFraction = 0.038,
+                        colorArgb = params.colorArgb, anchorXFraction = 0.10,
+                        anchorYFraction = y + 0.035, animateByWord = false,
+                        keyframes = fadeKeyframes() + slide,
+                    )
+                }
+            }
+            WORD_HIGHLIGHT -> {
+                layers += MgTextLayer(
+                    id = "words", text = params.text, sizeFraction = 0.06,
+                    colorArgb = params.colorArgb, anchorXFraction = 0.5,
+                    anchorYFraction = y, animateByWord = true,
+                    keyframes = fadeKeyframes(),
+                )
+            }
+            SLIDE_TEXT -> {
+                val rise = listOf(
+                    MgKeyframe(0L, "offsetY", 0.08, MgEasing.EASE_OUT),
+                    MgKeyframe(600L, "offsetY", 0.0, MgEasing.EASE_OUT),
+                    MgKeyframe(fadeOutStart, "offsetY", 0.0, MgEasing.EASE_IN),
+                    MgKeyframe(duration, "offsetY", 0.08, MgEasing.EASE_IN),
+                )
+                layers += MgTextLayer(
+                    id = "main", text = params.text, sizeFraction = 0.06,
+                    colorArgb = params.colorArgb, anchorXFraction = 0.5,
+                    anchorYFraction = y, animateByWord = false,
+                    keyframes = fadeKeyframes() + rise,
+                )
+                if (params.subtext.isNotBlank()) {
+                    layers += MgTextLayer(
+                        id = "sub", text = params.subtext, sizeFraction = 0.04,
+                        colorArgb = params.colorArgb, anchorXFraction = 0.5,
+                        anchorYFraction = y + 0.07, animateByWord = false,
+                        keyframes = fadeKeyframes() + rise,
+                    )
+                }
+            }
+            else -> { // TITLE and FADE_TEXT
+                val size = if (params.templateId == TITLE) 0.085 else 0.06
+                val drift = if (params.templateId == TITLE) {
+                    listOf(
+                        MgKeyframe(0L, "offsetY", 0.03, MgEasing.EASE_OUT),
+                        MgKeyframe(700L, "offsetY", 0.0, MgEasing.EASE_OUT),
+                    )
+                } else {
+                    emptyList()
+                }
+                layers += MgTextLayer(
+                    id = "main", text = params.text, sizeFraction = size,
+                    colorArgb = params.colorArgb, anchorXFraction = 0.5,
+                    anchorYFraction = y, animateByWord = false,
+                    keyframes = fadeKeyframes() + drift,
+                )
+                if (params.subtext.isNotBlank()) {
+                    layers += MgTextLayer(
+                        id = "sub", text = params.subtext, sizeFraction = 0.042,
+                        colorArgb = params.colorArgb, anchorXFraction = 0.5,
+                        anchorYFraction = y + 0.09, animateByWord = false,
+                        keyframes = fadeKeyframes() + drift,
+                    )
+                }
+            }
+        }
+        return MgScene(
+            id = sceneId,
+            templateId = params.templateId,
+            durationMs = duration,
+            layers = layers,
+        )
+    }
+}
+
+/** Evaluated state of one layer at one moment (fractions of frame). */
+data class MgLayerState(
+    val layer: MgLayer,
+    val opacity: Double,
+    val offsetXFraction: Double,
+    val offsetYFraction: Double,
+    val scale: Double,
+)
+
+/** Pure-Kotlin keyframe evaluation shared by preview (and tests). */
+object MgEvaluator {
+
+    fun easingValue(easing: MgEasing, t: Double): Double {
+        val x = t.coerceIn(0.0, 1.0)
+        return when (easing) {
+            MgEasing.LINEAR -> x
+            MgEasing.EASE_IN -> x * x
+            MgEasing.EASE_OUT -> 1.0 - (1.0 - x).pow(2)
+            MgEasing.EASE_IN_OUT -> if (x < 0.5) 2.0 * x * x else 1.0 - ((-2.0 * x + 2.0).pow(2)) / 2.0
+        }
+    }
+
+    /** Interpolates one property; before/after the ends it holds. */
+    fun propertyAt(keyframes: List<MgKeyframe>, property: String, atMs: Long, default: Double): Double {
+        val frames = keyframes.filter { it.property == property }.sortedBy { it.atMs }
+        if (frames.isEmpty()) return default
+        if (atMs <= frames.first().atMs) return frames.first().value
+        if (atMs >= frames.last().atMs) return frames.last().value
+        for (i in 0 until frames.size - 1) {
+            val a = frames[i]
+            val b = frames[i + 1]
+            if (atMs in a.atMs..b.atMs) {
+                val span = (b.atMs - a.atMs).coerceAtLeast(1L)
+                val t = (atMs - a.atMs).toDouble() / span
+                return a.value + (b.value - a.value) * easingValue(b.easing, t)
+            }
+        }
+        return frames.last().value
+    }
+
+    fun evaluate(scene: MgScene, atMs: Long): List<MgLayerState> =
+        scene.layers.map { layer ->
+            MgLayerState(
+                layer = layer,
+                opacity = propertyAt(layer.keyframes, "opacity", atMs, 1.0).coerceIn(0.0, 1.0),
+                offsetXFraction = propertyAt(layer.keyframes, "offsetX", atMs, 0.0),
+                offsetYFraction = propertyAt(layer.keyframes, "offsetY", atMs, 0.0),
+                scale = propertyAt(layer.keyframes, "scale", atMs, 1.0),
+            )
+        }
+
+    /** Words split on whitespace; whole words keep Bengali conjuncts intact. */
+    fun words(text: String): List<String> =
+        text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+
+    /**
+     * Index of the word being spoken at [atMs] inside a clip of
+     * [durationMs], spread evenly (real word timings come from ASR
+     * captionWords when available). -1 when there are no words.
+     */
+    fun activeWordIndex(text: String, atMs: Long, durationMs: Long): Int {
+        val count = words(text).size
+        if (count == 0 || durationMs <= 0L) return -1
+        val fraction = (atMs.toDouble() / durationMs).coerceIn(0.0, 0.999)
+        return (fraction * count).toInt().coerceIn(0, count - 1)
+    }
+}
+
+/**
+ * Scene JSON encode/decode (pure Kotlin, no org.json so core stays
+ * Android-free and unit-testable). Params are stored alongside the
+ * scene so the Graphics panel can re-open and edit them.
+ */
+object MgSceneJson {
+
+    fun encode(scene: MgScene, params: MgParams): String = buildString {
+        append("{")
+        append("\"version\":").append(scene.version).append(',')
+        append("\"id\":").append(quote(scene.id)).append(',')
+        append("\"templateId\":").append(quote(scene.templateId)).append(',')
+        append("\"durationMs\":").append(scene.durationMs).append(',')
+        append("\"params\":{")
+        append("\"templateId\":").append(quote(params.templateId)).append(',')
+        append("\"text\":").append(quote(params.text)).append(',')
+        append("\"subtext\":").append(quote(params.subtext)).append(',')
+        append("\"colorArgb\":").append(params.colorArgb).append(',')
+        append("\"position\":").append(quote(params.position)).append(',')
+        append("\"durationMs\":").append(params.durationMs)
+        append("},\"layers\":[")
+        scene.layers.forEachIndexed { index, layer ->
+            if (index > 0) append(',')
+            append(encodeLayer(layer))
+        }
+        append("]}")
+    }
+
+    private fun encodeLayer(layer: MgLayer): String = buildString {
+        append("{")
+        when (layer) {
+            is MgTextLayer -> {
+                append("\"kind\":\"text\",")
+                append("\"text\":").append(quote(layer.text)).append(',')
+                append("\"sizeFraction\":").append(layer.sizeFraction).append(',')
+                append("\"colorArgb\":").append(layer.colorArgb).append(',')
+                append("\"anchorXFraction\":").append(layer.anchorXFraction).append(',')
+                append("\"anchorYFraction\":").append(layer.anchorYFraction).append(',')
+                append("\"animateByWord\":").append(layer.animateByWord).append(',')
+            }
+            is MgShapeLayer -> {
+                append("\"kind\":\"shape\",")
+                append("\"shape\":").append(quote(layer.shape)).append(',')
+                append("\"colorArgb\":").append(layer.colorArgb).append(',')
+                append("\"xFraction\":").append(layer.xFraction).append(',')
+                append("\"yFraction\":").append(layer.yFraction).append(',')
+                append("\"widthFraction\":").append(layer.widthFraction).append(',')
+                append("\"heightFraction\":").append(layer.heightFraction).append(',')
+            }
+            is MgImageLayer -> {
+                append("\"kind\":\"image\",\"sourceId\":").append(quote(layer.sourceId)).append(',')
+                append("\"xFraction\":").append(layer.xFraction).append(',')
+                append("\"yFraction\":").append(layer.yFraction).append(',')
+                append("\"widthFraction\":").append(layer.widthFraction).append(',')
+                append("\"heightFraction\":").append(layer.heightFraction).append(',')
+            }
+            is MgLottieLayer -> {
+                append("\"kind\":\"lottie\",\"sourceId\":").append(quote(layer.sourceId)).append(',')
+                append("\"xFraction\":").append(layer.xFraction).append(',')
+                append("\"yFraction\":").append(layer.yFraction).append(',')
+                append("\"widthFraction\":").append(layer.widthFraction).append(',')
+                append("\"heightFraction\":").append(layer.heightFraction).append(',')
+            }
+        }
+        append("\"id\":").append(quote(layer.id)).append(',')
+        append("\"keyframes\":[")
+        layer.keyframes.forEachIndexed { index, frame ->
+            if (index > 0) append(',')
+            append("{\"atMs\":").append(frame.atMs)
+            append(",\"property\":").append(quote(frame.property))
+            append(",\"value\":").append(frame.value)
+            append(",\"easing\":").append(quote(frame.easing.name))
+            append('}')
+        }
+        append("]}")
+    }
+
+    private fun quote(value: String): String = buildString {
+        append('"')
+        for (ch in value) {
+            when (ch) {
+                '"' -> append("\\\"")
+                '\\' -> append("\\\\")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> if (ch.code < 0x20) append("\\u%04x".format(ch.code)) else append(ch)
+            }
+        }
+        append('"')
+    }
+
+    /** Returns scene+params, or null when the JSON is not a valid scene. */
+    fun decode(json: String?): Pair<MgScene, MgParams>? {
+        if (json.isNullOrBlank()) return null
+        return try {
+            val root = MiniJsonLike.parse(json) as? Map<*, *> ?: return null
+            val paramsMap = root["params"] as? Map<*, *>
+            val params = MgParams(
+                templateId = paramsMap?.get("templateId") as? String
+                    ?: root["templateId"] as? String ?: MgTemplates.TITLE,
+                text = paramsMap?.get("text") as? String ?: "",
+                subtext = paramsMap?.get("subtext") as? String ?: "",
+                colorArgb = (paramsMap?.get("colorArgb") as? Number)?.toLong() ?: 0xFFFFFFFF,
+                position = paramsMap?.get("position") as? String ?: "center",
+                durationMs = (paramsMap?.get("durationMs") as? Number)?.toLong() ?: 3_000L,
+            )
+            val layers = (root["layers"] as? List<*>)?.mapNotNull { raw ->
+                val m = raw as? Map<*, *> ?: return@mapNotNull null
+                val keyframes = (m["keyframes"] as? List<*>)?.mapNotNull { kRaw ->
+                    val k = kRaw as? Map<*, *> ?: return@mapNotNull null
+                    MgKeyframe(
+                        atMs = (k["atMs"] as? Number)?.toLong() ?: 0L,
+                        property = k["property"] as? String ?: "opacity",
+                        value = (k["value"] as? Number)?.toDouble() ?: 0.0,
+                        easing = runCatching {
+                            MgEasing.valueOf(k["easing"] as? String ?: "EASE_IN_OUT")
+                        }.getOrDefault(MgEasing.EASE_IN_OUT),
+                    )
+                } ?: emptyList()
+                val id = m["id"] as? String ?: "layer"
+                when (m["kind"] as? String) {
+                    "text" -> MgTextLayer(
+                        id = id,
+                        text = m["text"] as? String ?: "",
+                        sizeFraction = (m["sizeFraction"] as? Number)?.toDouble() ?: 0.06,
+                        colorArgb = (m["colorArgb"] as? Number)?.toLong() ?: 0xFFFFFFFF,
+                        anchorXFraction = (m["anchorXFraction"] as? Number)?.toDouble() ?: 0.5,
+                        anchorYFraction = (m["anchorYFraction"] as? Number)?.toDouble() ?: 0.85,
+                        animateByWord = m["animateByWord"] as? Boolean ?: true,
+                        keyframes = keyframes,
+                    )
+                    "shape" -> MgShapeLayer(
+                        id = id,
+                        shape = m["shape"] as? String ?: "rect",
+                        colorArgb = (m["colorArgb"] as? Number)?.toLong() ?: 0xFFFFFFFF,
+                        xFraction = (m["xFraction"] as? Number)?.toDouble() ?: 0.0,
+                        yFraction = (m["yFraction"] as? Number)?.toDouble() ?: 0.0,
+                        widthFraction = (m["widthFraction"] as? Number)?.toDouble() ?: 0.1,
+                        heightFraction = (m["heightFraction"] as? Number)?.toDouble() ?: 0.1,
+                        keyframes = keyframes,
+                    )
+                    else -> null // image/lottie layers arrive in step 15
+                }
+            } ?: emptyList()
+            val scene = MgScene(
+                id = root["id"] as? String ?: "scene",
+                version = (root["version"] as? Number)?.toInt() ?: MG_FORMAT_VERSION,
+                templateId = root["templateId"] as? String ?: params.templateId,
+                durationMs = (root["durationMs"] as? Number)?.toLong() ?: params.durationMs,
+                layers = layers,
+            )
+            scene to params
+        } catch (e: Exception) {
+            null
+        }
+    }
+}
+
+/** Minimal JSON parser for core (agent module has its own MiniJson). */
+internal object MiniJsonLike {
+    fun parse(text: String): Any? {
+        val parser = Parser(text)
+        val value = parser.value()
+        parser.skipWs()
+        require(parser.atEnd()) { "trailing characters" }
+        return value
+    }
+
+    private class Parser(private val text: String) {
+        private var pos = 0
+        fun atEnd(): Boolean = pos >= text.length
+        fun skipWs() {
+            while (pos < text.length && text[pos].isWhitespace()) pos++
+        }
+
+        fun value(): Any? {
+            skipWs()
+            if (pos >= text.length) throw IllegalArgumentException("empty")
+            return when (text[pos]) {
+                '{' -> obj()
+                '[' -> arr()
+                '"' -> string()
+                't' -> literal("true", true)
+                'f' -> literal("false", false)
+                'n' -> literal("null", null)
+                else -> number()
+            }
+        }
+
+        private fun literal(word: String, result: Any?): Any? {
+            require(text.startsWith(word, pos)) { "bad literal" }
+            pos += word.length
+            return result
+        }
+
+        private fun obj(): Map<String, Any?> {
+            val map = LinkedHashMap<String, Any?>()
+            pos++ // {
+            skipWs()
+            if (pos < text.length && text[pos] == '}') {
+                pos++
+                return map
+            }
+            while (true) {
+                skipWs()
+                val key = string()
+                skipWs()
+                require(pos < text.length && text[pos] == ':') { "expected :" }
+                pos++
+                map[key] = value()
+                skipWs()
+                if (pos < text.length && text[pos] == ',') {
+                    pos++
+                } else if (pos < text.length && text[pos] == '}') {
+                    pos++
+                    return map
+                } else {
+                    throw IllegalArgumentException("expected , or }")
+                }
+            }
+        }
+
+        private fun arr(): List<Any?> {
+            val list = mutableListOf<Any?>()
+            pos++ // [
+            skipWs()
+            if (pos < text.length && text[pos] == ']') {
+                pos++
+                return list
+            }
+            while (true) {
+                list += value()
+                skipWs()
+                if (pos < text.length && text[pos] == ',') {
+                    pos++
+                } else if (pos < text.length && text[pos] == ']') {
+                    pos++
+                    return list
+                } else {
+                    throw IllegalArgumentException("expected , or ]")
+                }
+            }
+        }
+
+        private fun string(): String {
+            require(pos < text.length && text[pos] == '"') { "expected string" }
+            pos++
+            val sb = StringBuilder()
+            while (pos < text.length) {
+                val ch = text[pos++]
+                when (ch) {
+                    '"' -> return sb.toString()
+                    '\\' -> {
+                        if (pos >= text.length) break
+                        when (val esc = text[pos++]) {
+                            '"' -> sb.append('"')
+                            '\\' -> sb.append('\\')
+                            '/' -> sb.append('/')
+                            'n' -> sb.append('\n')
+                            'r' -> sb.append('\r')
+                            't' -> sb.append('\t')
+                            'b' -> sb.append('\b')
+                            'f' -> sb.append('\u000C')
+                            'u' -> {
+                                require(pos + 4 <= text.length) { "bad unicode" }
+                                sb.append(text.substring(pos, pos + 4).toInt(16).toChar())
+                                pos += 4
+                            }
+                            else -> sb.append(esc)
+                        }
+                    }
+                    else -> sb.append(ch)
+                }
+            }
+            throw IllegalArgumentException("unterminated string")
+        }
+
+        private fun number(): Double {
+            val start = pos
+            while (pos < text.length && text[pos] in "-+0123456789.eE") pos++
+            require(pos > start) { "bad number" }
+            return text.substring(start, pos).toDouble()
+        }
+    }
+}

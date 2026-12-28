@@ -40,6 +40,7 @@ import com.aivideoeditor.app.data.ProjectRepository
 import com.aivideoeditor.timeline.Project
 import com.aivideoeditor.app.engine.ExoPlayerPreviewEngine
 import com.aivideoeditor.timeline.RenderPlanBuilder
+import com.aivideoeditor.timeline.StylePackSupport
 
 /**
  * Step 6 preview: plays the saved project's timeline (RenderPlan),
@@ -106,7 +107,7 @@ fun ProjectPreviewScreen() {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Preview (ধাপ ৬: project timeline)", style = MaterialTheme.typography.titleMedium)
+        Text("Preview (project timeline)", style = MaterialTheme.typography.titleMedium)
         Text(status, style = MaterialTheme.typography.bodyMedium)
 
         if (compareBeforeJson != null && currentProject != null) {
@@ -137,12 +138,23 @@ fun ProjectPreviewScreen() {
             }
         }
 
+        val pack = StylePackSupport.byId(currentProject?.stylePackId)
+        if (pack != null) {
+            Text(
+                "Style Pack: ${pack.id} (${pack.aspectWidth}:${pack.aspectHeight})। " +
+                    StylePackSupport.hintBn(pack),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         val currentSegment = engine.currentVideoSegment(positionMs)
         val saturation = 1.0 + (currentSegment?.color?.saturation ?: 0.0)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 9f)
+                .aspectRatio(
+                    (currentProject?.widthPx ?: 1920).toFloat() /
+                        (currentProject?.heightPx ?: 1080).toFloat(),
+                )
                 .background(Color.Black),
         ) {
             AndroidView(
@@ -167,7 +179,12 @@ fun ProjectPreviewScreen() {
                         }
                     },
             )
+            // Step 13: MG1 graphics over the video.
+            engine.activeMgSegments(positionMs).forEach { segment ->
+                MgOverlay(segment, positionMs, Modifier.fillMaxSize())
+            }
             val texts = engine.activeTexts(positionMs)
+                .filter { it.mgSceneJson == null }
             if (texts.isNotEmpty()) {
                 Column(
                     modifier = Modifier
@@ -190,8 +207,8 @@ fun ProjectPreviewScreen() {
             }
         }
         Text(
-            "Text/sticker, ঘূর্ণন ও filter Preview-তে দেখা যায়; export-এ speed ও " +
-                "saturation যায়, text/crop/ঘূর্ণন export এখনো বাকি।",
+            "Graphics (Title/Lower Third) Preview-তে animationসহ দেখা যায়; " +
+                "export-এ স্থির ছবি হিসেবে বসে (animation export ধাপ ১৫)।",
             style = MaterialTheme.typography.bodySmall,
         )
 

@@ -1,6 +1,11 @@
 package com.aivideoeditor.app.engine
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -9,7 +14,9 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.HslAdjustment
+import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.transformer.Composition
@@ -24,6 +31,10 @@ import com.aivideoeditor.timeline.ExportProgress
 import com.aivideoeditor.timeline.ExportSettings
 import com.aivideoeditor.timeline.PreviewEngine
 import com.aivideoeditor.timeline.RenderPlan
+import com.aivideoeditor.timeline.MgEvaluator
+import com.aivideoeditor.timeline.MgSceneJson
+import com.aivideoeditor.timeline.MgShapeLayer
+import com.aivideoeditor.timeline.MgTextLayer
 import com.aivideoeditor.timeline.RenderSegment
 import com.aivideoeditor.timeline.TrackType
 import java.io.File
@@ -52,7 +63,7 @@ class ExoPlayerPreviewEngine(
 
     override val capabilities = EngineCapabilities(
         maxVideoLayers = 1,
-        supportsTextOverlay = false,
+        supportsTextOverlay = true,
         supportsSeparateMusic = true,
         supportsPartialPreRender = false,
         maxExportWidthPx = 1920,
@@ -251,6 +262,14 @@ class ExoPlayerPreviewEngine(
             ?.firstOrNull { positionMs in it.startMs until it.endMs }
 
     /** Text/sticker segments visible at this position (step 8). */
+    /** MG1 graphics segments visible at this position (step 13). */
+    fun activeMgSegments(positionMs: Long): List<RenderSegment> =
+        plan?.layers
+            ?.filter { it.type == TrackType.OVERLAY && !it.hidden }
+            ?.flatMap { it.segments }
+            ?.filter { it.mgSceneJson != null && positionMs in it.startMs until it.endMs }
+            ?: emptyList()
+
     fun activeTexts(positionMs: Long): List<RenderSegment> =
         plan?.layers
             ?.filter {
@@ -268,7 +287,7 @@ class TransformerExportEngine(
 ) {
     val capabilities = EngineCapabilities(
         maxVideoLayers = 1,
-        supportsTextOverlay = false,
+        supportsTextOverlay = true,
         supportsSeparateMusic = true,
         supportsPartialPreRender = true,
         maxExportWidthPx = 1920,
@@ -283,6 +302,7 @@ class TransformerExportEngine(
         plan: RenderPlan,
         segment: RenderSegment,
         isMusic: Boolean,
+        timeOffsetMs: Long = 0L,
     ): GainFadeAudioProcessor {
         val duckRanges = if (isMusic && segment.audio.duckUnderVoice) {
             plan.layers
@@ -302,6 +322,7 @@ class TransformerExportEngine(
             fadeOutMs = segment.audio.fadeOutMs,
             durationMs = segment.endMs - segment.startMs,
             duckRangesMs = duckRanges,
+            timeOffsetMs = timeOffsetMs,
         )
     }
 
@@ -322,29 +343,93 @@ class TransformerExportEngine(
             onError("Project-এ কোনো video clip নেই")
             return
         }
-        val videoItems = videoSegments.mapNotNull { segment ->
-            val uri = resolveUri(segment.sourceId) ?: return@mapNotNull null
-            val videoEffects = mutableListOf<androidx.media3.common.Effect>(
-                Presentation.createForHeight(settings.heightPx),
-            )
-            if (segment.color.saturation != 0.0) {
-                videoEffects += HslAdjustment.Builder()
-                    .adjustSaturation((segment.color.saturation * 100.0).toFloat())
+        // Step 13: MG/text overlays are burned in as static bitmaps.
+        // Video items are split at overlay boundaries so a 3s title
+        // does not cover the whole clip. Animated MG export: step 15.
+        val overlaySegments = plan.layers
+            .filter {
+                (it.type == TrackType.OVERLAY || it.type == TrackType.SUBTITLE) && !it.hidden
+            }
+            .flatMap { it.segments }
+            .filter { it.mgSceneJson != null || !it.text.isNullOrBlank() }
+            .sortedBy { it.startMs }
+        val videoItems = mutableListOf<EditedMediaItem>()
+        for (segment in videoSegments) {
+            val uri = resolveUri(segment.sourceId) ?: continue
+            val boundaries = sortedSetOf(segment.startMs, segment.endMs)
+            for (overlay in overlaySegments) {
+                if (overlay.startMs in segment.startMs + 1 until segment.endMs) {
+                    boundaries += overlay.startMs
+                }
+                if (overlay.endMs in segment.startMs + 1 until segment.endMs) {
+                    boundaries += overlay.endMs
+                }
+            }
+            val points = boundaries.toList()
+            for (index in 0 until points.size - 1) {
+                val pieceStart = points[index]
+                val pieceEnd = points[index + 1]
+                if (pieceEnd <= pieceStart) continue
+                val offsetMs = pieceStart - segment.startMs
+                val pieceSourceIn = segment.sourceInMs + (offsetMs * segment.speed).toLong()
+                val pieceSourceOut = segment.sourceInMs +
+                    ((pieceEnd - segment.startMs) * segment.speed).toLong()
+                if (pieceSourceOut <= pieceSourceIn) continue
+                val piece = segment.copy(
+                    sourceInMs = pieceSourceIn,
+                    sourceOutMs = pieceSourceOut,
+                    startMs = pieceStart,
+                    endMs = pieceEnd,
+                )
+                val videoEffects = mutableListOf<androidx.media3.common.Effect>(
+                    Presentation.createForWidthAndHeight(
+                        settings.widthPx,
+                        settings.heightPx,
+                        Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
+                    ),
+                )
+                if (segment.color.saturation != 0.0) {
+                    videoEffects += HslAdjustment.Builder()
+                        .adjustSaturation((segment.color.saturation * 100.0).toFloat())
+                        .build()
+                }
+                val activeOverlays = overlaySegments.filter {
+                    pieceStart >= it.startMs && pieceStart < it.endMs
+                }
+                if (activeOverlays.isNotEmpty()) {
+                    val bitmap = drawOverlayBitmap(
+                        activeOverlays,
+                        settings.widthPx.coerceAtLeast(2),
+                        settings.heightPx.coerceAtLeast(2),
+                    )
+                    videoEffects += OverlayEffect(
+                        listOf(BitmapOverlay.createStaticBitmapOverlay(bitmap)),
+                    )
+                }
+                videoItems += EditedMediaItem.Builder(clippedItem(uri, piece))
+                    .setEffects(
+                        Effects(
+                            listOf(
+                                audioProcessorFor(
+                                    plan, segment, isMusic = false,
+                                    timeOffsetMs = offsetMs,
+                                ),
+                            ),
+                            videoEffects,
+                        ),
+                    )
+                    .setSpeed(
+                        object : SpeedProvider {
+                            override fun getSpeed(timeUs: Long): Float =
+                                segment.speed.toFloat()
+
+                            override fun getNextSpeedChangeTimeUs(timeUs: Long): Long =
+                                C.TIME_UNSET
+                        },
+                    )
+                    .setRemoveAudio(false)
                     .build()
             }
-            EditedMediaItem.Builder(clippedItem(uri, segment))
-                .setEffects(Effects(listOf(audioProcessorFor(plan, segment, isMusic = false)), videoEffects))
-                .setSpeed(
-                    object : SpeedProvider {
-                        override fun getSpeed(timeUs: Long): Float =
-                            segment.speed.toFloat()
-
-                        override fun getNextSpeedChangeTimeUs(timeUs: Long): Long =
-                            C.TIME_UNSET
-                    },
-                )
-                .setRemoveAudio(false)
-                .build()
         }
         if (videoItems.isEmpty()) {
             onError("Video ফাইল পাওয়া যাচ্ছে না")
@@ -408,6 +493,95 @@ class TransformerExportEngine(
         transformer?.start(composition, outputFile.absolutePath)
     }
 
+    /**
+     * Draws active MG scenes (at their fully-visible moment) and
+     * plain text/sticker/subtitle segments onto one transparent
+     * full-frame bitmap for static export burn-in.
+     */
+    private fun drawOverlayBitmap(
+        overlays: List<RenderSegment>,
+        widthPx: Int,
+        heightPx: Int,
+    ): Bitmap {
+        val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        for (segment in overlays) {
+            val decoded = MgSceneJson.decode(segment.mgSceneJson)
+            if (decoded == null) {
+                // Plain text / sticker / subtitle: bottom-center pill.
+                val text = segment.text ?: continue
+                paint.textSize = heightPx * 0.045f
+                paint.textAlign = Paint.Align.CENTER
+                val textWidth = paint.measureText(text)
+                val cx = widthPx / 2f
+                val cy = heightPx * 0.88f
+                paint.color = 0x8C000000.toInt()
+                canvas.drawRoundRect(
+                    RectF(
+                        cx - textWidth / 2 - 24f, cy - paint.textSize,
+                        cx + textWidth / 2 + 24f, cy + paint.textSize * 0.45f,
+                    ),
+                    18f, 18f, paint,
+                )
+                paint.color = 0xFFFFFFFF.toInt()
+                canvas.drawText(text, cx, cy, paint)
+                continue
+            }
+            val (scene, _) = decoded
+            // Fully-visible moment: middle of the scene.
+            val states = MgEvaluator.evaluate(scene, scene.durationMs / 2)
+            for (state in states) {
+                if (state.opacity <= 0.01) continue
+                when (val layer = state.layer) {
+                    is MgShapeLayer -> {
+                        paint.color = layer.colorArgb.toInt()
+                        paint.alpha = (state.opacity * 255).toInt().coerceIn(0, 255)
+                        canvas.drawRoundRect(
+                            RectF(
+                                ((layer.xFraction + state.offsetXFraction) * widthPx).toFloat(),
+                                ((layer.yFraction + state.offsetYFraction) * heightPx).toFloat(),
+                                ((layer.xFraction + layer.widthFraction) * widthPx).toFloat(),
+                                ((layer.yFraction + layer.heightFraction) * heightPx).toFloat(),
+                            ),
+                            8f, 8f, paint,
+                        )
+                        paint.alpha = 255
+                    }
+                    is MgTextLayer -> {
+                        paint.textSize = (heightPx * layer.sizeFraction).toFloat()
+                        val centered = layer.anchorXFraction > 0.3
+                        paint.textAlign =
+                            if (centered) Paint.Align.CENTER else Paint.Align.LEFT
+                        val x = ((layer.anchorXFraction + state.offsetXFraction) * widthPx)
+                            .toFloat()
+                        val y = ((layer.anchorYFraction + state.offsetYFraction) * heightPx)
+                            .toFloat() + paint.textSize / 3
+                        val textWidth = paint.measureText(layer.text)
+                        val left = if (centered) x - textWidth / 2 else x
+                        paint.color = 0x59000000
+                        paint.alpha = (state.opacity * 0.35 * 255).toInt().coerceIn(0, 255)
+                        canvas.drawRoundRect(
+                            RectF(
+                                left - 20f, y - paint.textSize,
+                                left + textWidth + 20f, y + paint.textSize * 0.45f,
+                            ),
+                            16f, 16f, paint,
+                        )
+                        paint.color = layer.colorArgb.toInt()
+                        paint.alpha = (state.opacity * 255).toInt().coerceIn(0, 255)
+                        canvas.drawText(layer.text, x, y, paint)
+                        paint.alpha = 255
+                    }
+                    else -> Unit
+                }
+            }
+        }
+        return bitmap
+    }
+
     fun progress(): ExportProgress? {
         val current = transformer ?: return null
         val state = current.getProgress(progressHolder)
@@ -449,6 +623,8 @@ class GainFadeAudioProcessor(
     private val fadeOutMs: Long,
     private val durationMs: Long,
     private val duckRangesMs: List<Pair<Long, Long>> = emptyList(),
+    /** Step 13: piece offset inside the original segment (overlay splits). */
+    private val timeOffsetMs: Long = 0L,
 ) : BaseAudioProcessor() {
 
     private var sampleRate: Int = 0
@@ -497,7 +673,8 @@ class GainFadeAudioProcessor(
         val bytesPerSample = if (encoding == C.ENCODING_PCM_FLOAT) 4 else 2
         val frameSize = channelCount.coerceAtLeast(1) * bytesPerSample
         while (inputBuffer.remaining() >= frameSize) {
-            val timeMs = if (sampleRate > 0) framesProcessed * 1000L / sampleRate else 0L
+            val timeMs = timeOffsetMs +
+                if (sampleRate > 0) framesProcessed * 1000L / sampleRate else 0L
             val gain = gainAt(timeMs)
             repeat(channelCount.coerceAtLeast(1)) {
                 if (encoding == C.ENCODING_PCM_FLOAT) {

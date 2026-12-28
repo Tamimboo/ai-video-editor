@@ -39,6 +39,7 @@ object RenderPlanBuilder {
                             text = clip.text,
                             captionWords = clip.captionWords,
                             motionGraphicsSceneId = clip.motionGraphicsSceneId,
+                            mgSceneJson = clip.mgSceneJson,
                         )
                     },
                 )
@@ -51,6 +52,7 @@ object RenderPlanBuilder {
             frameRate = project.frameRate,
             durationMs = project.durationMs,
             layers = layers,
+            stylePackId = project.stylePackId,
         )
     }
 }

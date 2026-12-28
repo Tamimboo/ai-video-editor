@@ -23,6 +23,8 @@ data class Project(
     val heightPx: Int = 1080,
     val frameRate: Double = 30.0,
     val tracks: List<Track> = emptyList(),
+    /** Step 13 additive: chosen Style Pack id (e.g. youtube-v1). */
+    val stylePackId: String? = null,
     val createdAtEpochMs: Long = 0L,
     val updatedAtEpochMs: Long = 0L,
 ) {
@@ -66,6 +68,8 @@ data class Clip(
     val text: String? = null,
     val captionWords: List<CaptionWord> = emptyList(),
     val motionGraphicsSceneId: String? = null,
+    /** Step 13 additive: MG1 scene JSON (MgSceneJson) on overlay clips. */
+    val mgSceneJson: String? = null,
 ) {
     init {
         require(sourceOutMs > sourceInMs) { "clip $id: sourceOutMs must be after sourceInMs" }

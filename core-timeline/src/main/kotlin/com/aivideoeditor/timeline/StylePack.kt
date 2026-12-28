@@ -96,3 +96,43 @@ object BuiltInStylePacks {
 
     val all: List<StylePack> = listOf(youtube, shorts, documentary, cinematic, advertisement)
 }
+
+/** Step 13: YouTube + Shorts packs are usable; the rest arrive in step 14. */
+object StylePackSupport {
+    fun isEnabledInStep13(pack: StylePack): Boolean =
+        pack.type == VideoType.YOUTUBE || pack.type == VideoType.SHORTS
+
+    fun byId(id: String?): StylePack? = BuiltInStylePacks.all.firstOrNull { it.id == id }
+
+    /** Project frame size for a pack (full HD long side). */
+    fun projectSize(pack: StylePack): Pair<Int, Int> =
+        if (pack.aspectWidth >= pack.aspectHeight) 1920 to 1080 else 1080 to 1920
+
+    /** Export size: 720 or 1080 on the short side, pack aspect kept. */
+    fun exportSize(pack: StylePack, shortSidePx: Int): Pair<Int, Int> {
+        val longSide = shortSidePx * maxOf(pack.aspectWidth, pack.aspectHeight) /
+            minOf(pack.aspectWidth, pack.aspectHeight)
+        return if (pack.aspectWidth >= pack.aspectHeight) {
+            longSide to shortSidePx
+        } else {
+            shortSidePx to longSide
+        }
+    }
+
+    /** Default caption text size as a fraction of frame height. */
+    fun captionSizeFraction(pack: StylePack): Double = when (pack.type) {
+        VideoType.SHORTS -> 0.055
+        VideoType.ADVERTISEMENT -> 0.05
+        VideoType.CINEMATIC -> 0.035
+        else -> 0.042
+    }
+
+    /** Short Bengali guidance shown when the pack is chosen. */
+    fun hintBn(pack: StylePack): String = when (pack.type) {
+        VideoType.YOUTUBE ->
+            "YouTube 16:9। শুরুতে hook, মাঝে chapter title (Graphics থেকে Title যোগ করো), শেষে ending।"
+        VideoType.SHORTS ->
+            "Shorts 9:16। প্রথম ২ সেকেন্ডেই hook রাখো, বড় subtitle দাও, নিচের ডানদিকের বোতামের জায়গা ফাঁকা রাখো।"
+        else -> "এই pack ধাপ ১৪-তে আসবে।"
+    }
+}
