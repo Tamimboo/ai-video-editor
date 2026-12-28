@@ -149,3 +149,20 @@ validation-ই শেষ কথা। বিস্তারিত `docs/AI_AGENT
   শুধু ব্যবহারকারীর দেওয়া)।
 - Export MG animation stepped 100ms (লম্বা overlay-তে ধাপ
   বড়); preview-র সঙ্গে প্রায় মেলে, frame-perfect নয়।
+
+## Effects + UI polish round-এর additive সংযোজন
+- `EffectPreset.category` (Motion | Blur-Glow | Colour FX |
+  Overlay; default Motion, পুরনো কোড/JSON-এ সমস্যা নেই)।
+- Effect ধরন বেড়ে ২২টি: আগের ken-burns/shake/vignette/grain
+  (একই parameter নাম) + zoom-out, pan-left, pan-right, bounce,
+  spin-slow, blur-approx, glow, mono-fx, warm-fx, cool-fx,
+  vivid-fx, faded-fx, invert, letterbox, border-frame, flash,
+  fade-in, fade-out। সীমা `EffectPresets`-এ; `SetEffects`
+  আগের মতোই যাচাই করে, এক clip-এ এক ধরন একবারই।
+- `EffectState`-এ নতুন field (সব default-সহ): rotationDeg,
+  alpha, blurAmount, glowAmount, saturationDelta,
+  temperatureDelta, contrastDelta, brightnessDelta,
+  invertAmount, letterboxFraction, borderStrength, flashAlpha,
+  blackAlpha। `EffectMath.stateAt` সব হিসাব করে; preview ও
+  export একই state ব্যবহার করে।
+- AI tool `set_effects` সব নতুন type নেয় (stack হয়)।

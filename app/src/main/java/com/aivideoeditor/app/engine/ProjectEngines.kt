@@ -402,13 +402,30 @@ class TransformerExportEngine(
                     }
                 }
             }
-            // Step 15: shake/grain export also steps (100 ms).
-            if (segment.effects.any {
-                    it.type == EffectPresets.SHAKE || it.type == EffectPresets.GRAIN
-                }
-            ) {
+            // Effects round: fast animated effects step every
+            // 100 ms in export; slow motion (zoom/pan) steps in
+            // ~24 pieces. Piece count stays capped.
+            val fastTypes = setOf(
+                EffectPresets.SHAKE, EffectPresets.GRAIN,
+                EffectPresets.BOUNCE, EffectPresets.SPIN_SLOW,
+                EffectPresets.FLASH, EffectPresets.FADE_IN,
+                EffectPresets.FADE_OUT,
+            )
+            val slowTypes = setOf(
+                EffectPresets.KEN_BURNS, EffectPresets.ZOOM_OUT,
+                EffectPresets.PAN_LEFT, EffectPresets.PAN_RIGHT,
+            )
+            if (segment.effects.any { it.type in fastTypes }) {
                 val segMs = segment.endMs - segment.startMs
                 val stepMs = maxOf(100L, segMs / 300L)
+                var at = segment.startMs + stepMs
+                while (at < segment.endMs) {
+                    boundaries += at
+                    at += stepMs
+                }
+            } else if (segment.effects.any { it.type in slowTypes }) {
+                val segMs = segment.endMs - segment.startMs
+                val stepMs = maxOf(200L, segMs / 24L)
                 var at = segment.startMs + stepMs
                 while (at < segment.endMs) {
                     boundaries += at
@@ -425,12 +442,6 @@ class TransformerExportEngine(
                 }
                 val endAt = segment.startMs + transition.durationMs
                 if (endAt in segment.startMs + 1 until segment.endMs) boundaries += endAt
-            }
-            if (segment.effects.any { it.type == EffectPresets.KEN_BURNS }) {
-                for (step in 1..3) {
-                    val at = segment.startMs + (segment.endMs - segment.startMs) * step / 4
-                    if (at in segment.startMs + 1 until segment.endMs) boundaries += at
-                }
             }
             val points = boundaries.toList()
             for (index in 0 until points.size - 1) {
@@ -455,33 +466,42 @@ class TransformerExportEngine(
                         Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP,
                     ),
                 )
-                // Step 14 colour: saturation, brightness, contrast,
-                // temperature (red/blue channel scale).
-                val color = segment.color
-                if (color.saturation != 0.0) {
-                    videoEffects += HslAdjustment.Builder()
-                        .adjustSaturation((color.saturation * 100.0).toFloat())
-                        .build()
-                }
-                if (color.exposure != 0.0) {
-                    videoEffects += Brightness((color.exposure * 0.25).toFloat())
-                }
-                if (color.contrast != 0.0) {
-                    videoEffects += Contrast(color.contrast.toFloat())
-                }
-                if (color.temperature != 0.0) {
-                    videoEffects += RgbAdjustment.Builder()
-                        .setRedScale((1.0 + color.temperature * 0.12).toFloat())
-                        .setBlueScale((1.0 - color.temperature * 0.12).toFloat())
-                        .build()
-                }
-                // Step 14 Ken Burns / zoom transition scale at piece middle.
+                // Colour look + colour-FX effects merged (same
+                // deltas preview uses). Invert has no Media3
+                // equivalent here, so it stays preview-only
+                // (labelled honestly in the Effects panel).
                 val pieceMidMs = (pieceStart + pieceEnd) / 2
                 val effectState = EffectMath.stateAt(
                     segment.effects,
                     pieceMidMs - segment.startMs,
                     segment.endMs - segment.startMs,
                 )
+                val color = segment.color
+                val saturation = (color.saturation + effectState.saturationDelta)
+                    .coerceIn(-1.0, 1.0)
+                val exposure = (color.exposure + effectState.brightnessDelta)
+                    .coerceIn(-1.0, 1.0)
+                val contrastValue = (color.contrast + effectState.contrastDelta)
+                    .coerceIn(-1.0, 1.0)
+                val temperature = (color.temperature + effectState.temperatureDelta)
+                    .coerceIn(-1.0, 1.0)
+                if (saturation != 0.0) {
+                    videoEffects += HslAdjustment.Builder()
+                        .adjustSaturation((saturation * 100.0).toFloat())
+                        .build()
+                }
+                if (exposure != 0.0) {
+                    videoEffects += Brightness((exposure * 0.25).toFloat())
+                }
+                if (contrastValue != 0.0) {
+                    videoEffects += Contrast(contrastValue.toFloat())
+                }
+                if (temperature != 0.0) {
+                    videoEffects += RgbAdjustment.Builder()
+                        .setRedScale((1.0 + temperature * 0.12).toFloat())
+                        .setBlueScale((1.0 - temperature * 0.12).toFloat())
+                        .build()
+                }
                 val transitionState = TransitionMath.stateAt(
                     segment.transitionIn, pieceMidMs - segment.startMs,
                 )
@@ -495,10 +515,14 @@ class TransformerExportEngine(
                 } else {
                     1.0
                 }
+                // Pan/bounce have no translation effect in this
+                // pipeline; their scale bump still applies and the
+                // offset is preview-only (honest note in panel).
                 val totalScale = effectState.scale * transitionState.scale * shakePulse
-                if (totalScale != 1.0) {
+                if (totalScale != 1.0 || effectState.rotationDeg != 0.0) {
                     videoEffects += ScaleAndRotateTransformation.Builder()
                         .setScale(totalScale.toFloat(), totalScale.toFloat())
+                        .setRotationDegrees(effectState.rotationDeg.toFloat())
                         .build()
                 }
                 val activeOverlays = overlaySegments.filter {
@@ -508,6 +532,12 @@ class TransformerExportEngine(
                     transitionState.coverLeftFraction > 0.01 ||
                     effectState.vignetteStrength > 0.01 ||
                     effectState.grainAmount > 0.01 ||
+                    effectState.letterboxFraction > 0.005 ||
+                    effectState.borderStrength > 0.01 ||
+                    effectState.flashAlpha > 0.01 ||
+                    effectState.blackAlpha > 0.01 ||
+                    effectState.glowAmount > 0.01 ||
+                    effectState.blurAmount > 0.01 ||
                     segment.transitionIn?.type == TransitionPresets.SLIDE &&
                     pieceStart < segment.startMs + (segment.transitionIn?.durationMs ?: 0L)
                 if (activeOverlays.isNotEmpty() || needsStepOverlay) {
@@ -673,6 +703,68 @@ class TransformerExportEngine(
             )
             canvas.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), paint)
             paint.shader = null
+        }
+        // Effects round overlays (same shapes as preview).
+        if (effectState.blackAlpha > 0.01) {
+            paint.shader = null
+            paint.color = android.graphics.Color.argb(
+                (effectState.blackAlpha * 255).toInt().coerceIn(0, 255), 0, 0, 0,
+            )
+            canvas.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), paint)
+        }
+        if (effectState.glowAmount > 0.01) {
+            val radius = maxOf(bitmap.width, bitmap.height) * 0.75f
+            paint.shader = android.graphics.RadialGradient(
+                bitmap.width / 2f, bitmap.height / 2f, radius,
+                intArrayOf(
+                    android.graphics.Color.argb(
+                        (effectState.glowAmount * 90).toInt().coerceIn(0, 255),
+                        255, 255, 255,
+                    ),
+                    android.graphics.Color.TRANSPARENT,
+                ),
+                floatArrayOf(0f, 1f),
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+            canvas.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), paint)
+            paint.shader = null
+        }
+        if (effectState.blurAmount > 0.01) {
+            // Honest approximation: soft white veil, not real blur.
+            paint.color = android.graphics.Color.argb(
+                (effectState.blurAmount * 41).toInt().coerceIn(0, 255), 255, 255, 255,
+            )
+            canvas.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), paint)
+        }
+        if (effectState.letterboxFraction > 0.005) {
+            paint.color = android.graphics.Color.BLACK
+            val bar = (bitmap.height * effectState.letterboxFraction).toFloat()
+            canvas.drawRect(0f, 0f, bitmap.width.toFloat(), bar, paint)
+            canvas.drawRect(
+                0f, bitmap.height - bar, bitmap.width.toFloat(),
+                bitmap.height.toFloat(), paint,
+            )
+        }
+        if (effectState.borderStrength > 0.01) {
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = (bitmap.height * 0.01f *
+                (0.5f + effectState.borderStrength.toFloat())).coerceAtLeast(2f)
+            paint.color = android.graphics.Color.argb(
+                ((0.35 + effectState.borderStrength * 0.65) * 255).toInt()
+                    .coerceIn(0, 255),
+                255, 255, 255,
+            )
+            val inset = paint.strokeWidth / 2f
+            canvas.drawRect(
+                inset, inset, bitmap.width - inset, bitmap.height - inset, paint,
+            )
+            paint.style = Paint.Style.FILL
+        }
+        if (effectState.flashAlpha > 0.01) {
+            paint.color = android.graphics.Color.argb(
+                (effectState.flashAlpha * 255).toInt().coerceIn(0, 255), 255, 255, 255,
+            )
+            canvas.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), paint)
         }
         if (effectState.grainAmount > 0.01) {
             // Deterministic stepped film grain (seeded by piece time).

@@ -225,4 +225,33 @@ class AgentCoreTest {
         assertTrue(noData.commands.isEmpty())
         assertTrue(noData.questions.isNotEmpty())
     }
+
+    @Test
+    fun effectsRoundToolsAndOfflinePhrases() {
+        // set_effects accepts the new types and stacks them.
+        val plan = PlanParser.parse(
+            """{"actions":[{"tool":"set_effects","args":{"clipId":"c1","effects":[
+              {"type":"blur-approx","value":0.5},{"type":"letterbox"},
+              {"type":"bounce"},{"type":"invert"}]},"confidence":0.9}]}""",
+        )
+        assertEquals(1, plan.commands.size)
+        assertTrue(plan.parseErrors.isEmpty())
+        val engine = DefaultTimelineEngine()
+        val applied = engine.applyRound(project(), plan.commands, "r-fx")
+        assertTrue(applied is CommandResult.Applied)
+        assertEquals(
+            4,
+            (applied as CommandResult.Applied).project.clipById("c1")?.effects?.size,
+        )
+        // Offline phrases for the new effects.
+        for (phrase in listOf(
+            "blur দাও", "glow effect", "invert করো", "letterbox দাও",
+            "bounce effect", "spin ধীরে", "ঝাপসা করো", "flash দাও",
+        )) {
+            val offline = FakePlanner.plan(phrase, project())
+            assertEquals(phrase, 1, offline.commands.size)
+        }
+        assertTrue(AgentPrompt.TOOL_SCHEMA.contains("blur-approx"))
+        assertTrue(AgentPrompt.TOOL_SCHEMA.contains("letterbox"))
+    }
 }

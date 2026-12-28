@@ -36,7 +36,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -144,6 +147,9 @@ fun TimelineScreen(panel: String = "Timeline") {
     var beatMarkersMs by remember { mutableStateOf<List<Long>>(emptyList()) }
     var mediaUris by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val voiceRecorder = remember { VoiceRecorderHolder() }
+    // Effects round panel state.
+    var effectCategory by remember { mutableStateOf<String?>(null) }
+    var lastEffectType by remember { mutableStateOf<String?>(null) }
 
     fun applyCommand(command: TimelineCommand, successMessage: String) {
         val current = project ?: return
@@ -639,35 +645,48 @@ fun TimelineScreen(panel: String = "Timeline") {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                when (panel) {
+                    "Media" -> "Media"
+                    "Audio" -> "Audio"
+                    "Text" -> "Text"
+                    "Graphics" -> "Graphics"
+                    "Effects" -> "Effects ✦"
+                    "Transition" -> "Transition"
+                    "Colour" -> "Colour"
+                    else -> "Timeline"
+                },
+                style = MaterialTheme.typography.titleSmall,
+                color = Color.White,
+            )
+            Text(
+                "▶ ${"%.1f".format(playheadMs / 1000.0)}s",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFF94A3B8),
+            )
+        }
         Text(
-            when (panel) {
-                "Media" -> "Media — ভিডিও যোগ করো"
-                "Audio" -> "Audio — music, voice-over, শব্দ"
-                "Text" -> "Text — লেখা ও sticker"
-                "Graphics" -> "Graphics — title, shape, chart"
-                "Effects" -> "Effects — effect preset"
-                "Transition" -> "Transition — clip বদলের ধরন"
-                "Colour" -> "Colour — রঙের look"
-                else -> "Timeline — clip কাটো, সাজাও"
-            },
-            style = MaterialTheme.typography.titleMedium,
-        )
-        Text(status, style = MaterialTheme.typography.bodyMedium)
-        Text(
-            "Playhead: ${playheadMs / 1000.0} সেকেন্ড",
+            status,
             style = MaterialTheme.typography.bodySmall,
+            color = Color(0xFFCBD5E1),
+            maxLines = 2,
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(onClick = {
                 pxPerSecond = (pxPerSecond / 1.5f).coerceAtLeast(8f)
-            }) { Text("Zoom −") }
+            }) { Text("−") }
             OutlinedButton(onClick = {
                 pxPerSecond = (pxPerSecond * 1.5f).coerceAtMost(240f)
-            }) { Text("Zoom +") }
+            }) { Text("+") }
             OutlinedButton(
                 enabled = currentProject != null,
                 onClick = {
@@ -898,24 +917,20 @@ fun TimelineScreen(panel: String = "Timeline") {
             }
         }
 
-        Text(
-            "Waveform এখন placeholder (আসল waveform পরে আসবে)।",
-            style = MaterialTheme.typography.bodySmall,
-        )
 
         if (panel == "Media") {
-            Text(
-                "নতুন ভিডিও যোগ করতে নিচের বোতাম চাপো। যোগ হলে timeline-এ clip দেখা যাবে।",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Button(onClick = { mediaImportLauncher.launch(arrayOf("video/*")) }) {
+            Button(
+                onClick = { mediaImportLauncher.launch(arrayOf("video/*")) },
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+            ) {
                 Text("＋ ভিডিও যোগ করো")
             }
             val allClips = currentProject.tracks.flatMap { it.clips }
             if (allClips.isEmpty()) {
                 Text("এখনো কোনো clip নেই। প্রথমে ভিডিও যোগ করো।")
             } else {
-                Text("Project-এর clip (${allClips.size}টি):", style = MaterialTheme.typography.bodyMedium)
+                Text("Clip (${allClips.size}টি) — tap করে বেছে নাও:", style = MaterialTheme.typography.labelMedium)
                 for (clip in allClips) {
                     OutlinedButton(onClick = {
                         selectedClipId = clip.id
@@ -930,13 +945,25 @@ fun TimelineScreen(panel: String = "Timeline") {
             }
         }
 
+        if (selectedClip == null && panel != "Media" && panel != "Timeline") {
+            Text(
+                "আগে উপরে timeline-এ একটা clip-এ tap করে বেছে নাও।",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF94A3B8),
+            )
+        }
         if (selectedClip != null) {
             Text(
-                "বাছাই করা clip: শুরু ${selectedClip.startMs / 1000.0}s, " +
-                    "শেষ ${selectedClip.endMs / 1000.0}s, " +
-                    "দৈর্ঘ্য ${selectedClip.durationMs / 1000.0}s" +
-                    if (selectedClip.locked) ", locked" else "",
-                style = MaterialTheme.typography.bodyMedium,
+                "Clip ${selectedClip.startMs / 1000.0}s–${selectedClip.endMs / 1000.0}s" +
+                    " (${selectedClip.durationMs / 1000.0}s)" +
+                    if (selectedClip.locked) " 🔒" else "" +
+                    if (selectedClip.effects.isNotEmpty()) {
+                        " • ✦ ${selectedClip.effects.size} effect"
+                    } else {
+                        ""
+                    },
+                style = MaterialTheme.typography.labelMedium,
+                color = Color(0xFF93C5FD),
             )
             if (panel == "Timeline") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1134,60 +1161,176 @@ fun TimelineScreen(panel: String = "Timeline") {
 
             }
             if (panel == "Effects") {
-            // ---- Step 14: effect presets panel ----
-            Text("Effect preset (চালু/বন্ধ করো):", style = MaterialTheme.typography.bodySmall)
-            for (preset in EffectPresets.all) {
-                val active = selectedClip.effects.firstOrNull { it.type == preset.type }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (active != null) {
-                        Button(onClick = {
-                            applyCommand(
-                                SetEffects(
-                                    selectedClip.id,
-                                    selectedClip.effects.filter { it.type != preset.type },
-                                    CreatedBy.USER, "effect off",
-                                ),
-                                "${preset.nameBn} বন্ধ করা হয়েছে।",
+            // ---- Effects round: category chips + gradient tile grid ----
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val chips = listOf<Pair<String?, String>>(null to "সব") +
+                    EffectPresets.CATEGORIES.map { it.first to it.second }
+                for ((category, label) in chips) {
+                    val selected = effectCategory == category
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (selected) Color(0xFF2563EB) else Color(0xFF1E293B),
                             )
-                        }) { Text("✓ ${preset.nameBn}") }
-                    } else {
-                        OutlinedButton(onClick = {
-                            val effect = EffectPresets.make(
-                                preset.type, "fx-${System.nanoTime()}",
+                            .border(
+                                1.dp,
+                                if (selected) Color(0xFF60A5FA) else Color(0x22FFFFFF),
+                                RoundedCornerShape(999.dp),
                             )
-                            if (effect != null) {
+                            .clickable { effectCategory = category }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            label,
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+                if (selectedClip.effects.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xFF7F1D1D))
+                            .clickable {
                                 applyCommand(
                                     SetEffects(
-                                        selectedClip.id,
-                                        selectedClip.effects + effect,
-                                        CreatedBy.USER, "effect on",
+                                        selectedClip.id, emptyList(),
+                                        CreatedBy.USER, "effects off",
                                     ),
-                                    "${preset.nameBn} চালু করা হয়েছে।",
+                                    "সব effect বন্ধ করা হয়েছে।",
+                                )
+                                lastEffectType = null
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            "সব বন্ধ ✕",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+            }
+            val visiblePresets = EffectPresets.byCategory(effectCategory)
+            for (rowPresets in visiblePresets.chunked(4)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (preset in rowPresets) {
+                        val active = selectedClip.effects
+                            .firstOrNull { it.type == preset.type }
+                        val gradient = when (preset.category) {
+                            EffectPresets.CAT_MOTION -> listOf(
+                                Color(0xFF1D4ED8), Color(0xFF0EA5E9),
+                            )
+                            EffectPresets.CAT_BLUR_GLOW -> listOf(
+                                Color(0xFF7C3AED), Color(0xFFEC4899),
+                            )
+                            EffectPresets.CAT_COLOUR -> listOf(
+                                Color(0xFFF59E0B), Color(0xFFEF4444),
+                            )
+                            else -> listOf(Color(0xFF059669), Color(0xFF14B8A6))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(58.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Brush.linearGradient(gradient))
+                                .border(
+                                    if (active != null) 2.dp else 1.dp,
+                                    if (active != null) {
+                                        Color.White
+                                    } else {
+                                        Color(0x33FFFFFF)
+                                    },
+                                    RoundedCornerShape(14.dp),
+                                )
+                                .clickable {
+                                    if (active != null) {
+                                        applyCommand(
+                                            SetEffects(
+                                                selectedClip.id,
+                                                selectedClip.effects
+                                                    .filter { it.type != preset.type },
+                                                CreatedBy.USER, "effect off",
+                                            ),
+                                            "${preset.nameBn} বন্ধ।",
+                                        )
+                                        if (lastEffectType == preset.type) {
+                                            lastEffectType = null
+                                        }
+                                    } else {
+                                        val effect = EffectPresets.make(
+                                            preset.type, "fx-${System.nanoTime()}",
+                                        )
+                                        if (effect != null) {
+                                            applyCommand(
+                                                SetEffects(
+                                                    selectedClip.id,
+                                                    selectedClip.effects + effect,
+                                                    CreatedBy.USER, "effect on",
+                                                ),
+                                                "${preset.nameBn} চালু ✓ Preview-তে দেখো।",
+                                            )
+                                            lastEffectType = preset.type
+                                        }
+                                    }
+                                }
+                                .padding(6.dp),
+                        ) {
+                            Column {
+                                Text(
+                                    if (active != null) "✓" else "✦",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                                Text(
+                                    preset.nameBn,
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                        }) { Text(preset.nameBn) }
+                        }
                     }
-                    Text(preset.descriptionBn, style = MaterialTheme.typography.bodySmall)
+                    // Keep tile widths even on a short last row.
+                    repeat(4 - rowPresets.size) {
+                        Box(modifier = Modifier.weight(1f).height(58.dp))
+                    }
                 }
-                if (active != null) {
+            }
+            // Intensity slider for the last touched / last active effect.
+            val focusEffect = selectedClip.effects
+                .firstOrNull { it.type == lastEffectType }
+                ?: selectedClip.effects.lastOrNull()
+            if (focusEffect != null) {
+                val preset = EffectPresets.byType(focusEffect.type)
+                if (preset != null) {
                     val paramName = preset.params.keys.first()
                     val range = preset.params.getValue(paramName)
-                    val paramDraft = remember(selectedClip.id, active) {
-                        mutableFloatStateOf(EffectPresets.param(active, paramName).toFloat())
+                    val paramDraft = remember(selectedClip.id, focusEffect) {
+                        mutableFloatStateOf(
+                            EffectPresets.param(focusEffect, paramName).toFloat(),
+                        )
                     }
                     Text(
-                        "$paramName: ${"%.2f".format(paramDraft.floatValue)}",
+                        "${preset.nameBn} • শক্তি ${"%.2f".format(paramDraft.floatValue)}" +
+                            " — ${preset.descriptionBn}",
                         style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFCBD5E1),
                     )
                     Slider(
                         value = paramDraft.floatValue,
                         onValueChange = { paramDraft.floatValue = it },
                         onValueChangeFinished = {
                             val updated = EffectPresets.make(
-                                preset.type, active.id, paramDraft.floatValue.toDouble(),
+                                preset.type, focusEffect.id,
+                                paramDraft.floatValue.toDouble(),
                             )
                             if (updated != null) {
                                 applyCommand(
@@ -1205,6 +1348,12 @@ fun TimelineScreen(panel: String = "Timeline") {
                         valueRange = range.first.toFloat()..range.second.toFloat(),
                     )
                 }
+            } else {
+                Text(
+                    "Tile-এ tap করলেই effect চালু। একসঙ্গে অনেকগুলো চলবে।",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF94A3B8),
+                )
             }
             }
             if (panel == "Audio") {

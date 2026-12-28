@@ -28,7 +28,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -102,12 +107,20 @@ fun ProjectScreen(onOpenEditor: () -> Unit = {}) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("Projects", style = MaterialTheme.typography.headlineSmall)
-        Text("তোমার video project", style = MaterialTheme.typography.bodySmall)
-        Text(status, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            "Projects",
+            style = MaterialTheme.typography.headlineSmall,
+            color = Color.White,
+        )
+        Text(
+            status,
+            style = MaterialTheme.typography.bodySmall,
+            color = Color(0xFF94A3B8),
+            maxLines = 2,
+        )
 
         // UI fix round: creating a project must be impossible to miss.
         Button(
@@ -121,10 +134,6 @@ fun ProjectScreen(onOpenEditor: () -> Unit = {}) {
                 style = MaterialTheme.typography.titleMedium,
             )
         }
-        Text(
-            "নতুন ভিডিও বানাতে উপরের বোতাম চাপো। নাম, ratio আর resolution বেছে নিলেই Editor খুলবে।",
-            style = MaterialTheme.typography.bodySmall,
-        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 enabled = !busy && project != null,
@@ -137,6 +146,34 @@ fun ProjectScreen(onOpenEditor: () -> Unit = {}) {
             ) { Text("Video import") }
         }
 
+        if (project == null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xFF192134))
+                    .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(20.dp))
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("🎬", style = MaterialTheme.typography.headlineMedium)
+                    Text(
+                        "এখনো কোনো project নেই",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        "উপরের ＋ বোতামে প্রথম ভিডিও শুরু করো",
+                        color = Color(0xFF94A3B8),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
         if (project != null) {
             OutlinedButton(
                 enabled = !busy,
@@ -148,22 +185,70 @@ fun ProjectScreen(onOpenEditor: () -> Unit = {}) {
         }
 
         if (project != null) {
-            Card(modifier = Modifier.fillMaxWidth(), onClick = onOpenEditor) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(project!!.name, style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "${project!!.widthPx}×${project!!.heightPx} • " +
-                            "${project!!.frameRate.toInt()}fps • " +
-                            "${project!!.durationMs / 1000} সেকেন্ড • " +
-                            "${project!!.tracks.sumOf { it.clips.size }} clip",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text("Tap করে Editor খোলো", style = MaterialTheme.typography.bodySmall)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onOpenEditor,
+                shape = RoundedCornerShape(20.dp),
+            ) {
+                Column {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(96.dp)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(Color(0xFF1D4ED8), Color(0xFF7C3AED)),
+                                ),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "▶",
+                            color = Color.White,
+                            style = MaterialTheme.typography.headlineMedium,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(project!!.name, style = MaterialTheme.typography.titleLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (chip in listOf(
+                                "${project!!.widthPx}×${project!!.heightPx}",
+                                "${project!!.frameRate.toInt()}fps",
+                                "${project!!.durationMs / 1000}s",
+                                "${project!!.tracks.sumOf { it.clips.size }} clip",
+                            )) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Color(0xFF1E293B))
+                                        .border(
+                                            1.dp, Color(0x22FFFFFF),
+                                            RoundedCornerShape(999.dp),
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        chip,
+                                        color = Color(0xFFCBD5E1),
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            "Tap করে Editor খোলো →",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF60A5FA),
+                        )
+                    }
                 }
             }
         }
         for (item in media) {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                 Row(
                     modifier = Modifier.padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -194,11 +279,6 @@ fun ProjectScreen(onOpenEditor: () -> Unit = {}) {
             }
         }
 
-        Text(
-            "পরীক্ষা: video import করে অ্যাপ পুরোপুরি বন্ধ করো, আবার খোলো। " +
-                "Project, thumbnail আর clip থেকে গেলে autosave কাজ করছে।",
-            style = MaterialTheme.typography.bodySmall,
-        )
     }
 
         if (showNewSheet) {

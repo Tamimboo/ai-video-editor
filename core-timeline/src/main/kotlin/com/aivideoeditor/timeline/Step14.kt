@@ -1,5 +1,7 @@
 package com.aivideoeditor.timeline
 
+import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.sin
 
 /**
@@ -131,44 +133,110 @@ object TransitionMath {
 
 // ---------- Effect presets ----------
 
+/**
+ * Effects round: a real preset library with categories. Every
+ * preset is our own original definition (clean-room ideas only).
+ * Old types (ken-burns/shake/vignette/grain) stay valid with their
+ * old parameter names, so saved projects keep working.
+ */
 data class EffectPreset(
     val type: String,
     val nameBn: String,
     val descriptionBn: String,
     /** Parameter name -> (min, max, default). */
     val params: Map<String, Triple<Double, Double, Double>>,
+    /** One of EffectPresets.CATEGORIES. */
+    val category: String = EffectPresets.CAT_MOTION,
 )
 
 object EffectPresets {
+    const val CAT_MOTION = "Motion"
+    const val CAT_BLUR_GLOW = "Blur-Glow"
+    const val CAT_COLOUR = "Colour FX"
+    const val CAT_OVERLAY = "Overlay"
+
+    /** Category id -> short Bengali chip label. */
+    val CATEGORIES: List<Pair<String, String>> = listOf(
+        CAT_MOTION to "নড়াচড়া",
+        CAT_BLUR_GLOW to "ঝাপসা-আলো",
+        CAT_COLOUR to "রঙ",
+        CAT_OVERLAY to "ফ্রেম",
+    )
+
     const val KEN_BURNS = "ken-burns"
+    const val ZOOM_OUT = "zoom-out"
+    const val PAN_LEFT = "pan-left"
+    const val PAN_RIGHT = "pan-right"
     const val SHAKE = "shake"
+    const val BOUNCE = "bounce"
+    const val SPIN_SLOW = "spin-slow"
+    const val BLUR = "blur-approx"
+    const val GLOW = "glow"
     const val VIGNETTE = "vignette"
     const val GRAIN = "grain"
+    const val MONO_FX = "mono-fx"
+    const val WARM_FX = "warm-fx"
+    const val COOL_FX = "cool-fx"
+    const val VIVID_FX = "vivid-fx"
+    const val FADED_FX = "faded-fx"
+    const val INVERT = "invert"
+    const val LETTERBOX = "letterbox"
+    const val BORDER_FRAME = "border-frame"
+    const val FLASH = "flash"
+    const val FADE_IN = "fade-in"
+    const val FADE_OUT = "fade-out"
+
+    private fun amount(default: Double) =
+        mapOf("amount" to Triple(0.0, 1.0, default))
 
     val all: List<EffectPreset> = listOf(
+        // Motion
         EffectPreset(
-            KEN_BURNS, "Slow Zoom (Ken Burns)",
-            "ধীরে ধীরে zoom in; Preview ও export দুটোতেই",
-            mapOf("zoom" to Triple(1.0, 1.6, 1.25)),
+            KEN_BURNS, "Zoom In", "ধীরে zoom in; Preview + export",
+            mapOf("zoom" to Triple(1.0, 1.6, 1.25)), CAT_MOTION,
         ),
         EffectPreset(
-            SHAKE, "হালকা Shake",
-            "ক্যামেরা কাঁপার মতো; শুধু Preview (export ধাপ ১৫)",
-            mapOf("amount" to Triple(0.0, 1.0, 0.4)),
+            ZOOM_OUT, "Zoom Out", "বড় থেকে স্বাভাবিক; Preview + export",
+            mapOf("amount" to Triple(0.0, 0.6, 0.3)), CAT_MOTION,
         ),
+        EffectPreset(PAN_LEFT, "Pan বামে", "ক্যামেরা বামে সরে; Preview + export (ধাপে)", amount(0.6), CAT_MOTION),
+        EffectPreset(PAN_RIGHT, "Pan ডানে", "ক্যামেরা ডানে সরে; Preview + export (ধাপে)", amount(0.6), CAT_MOTION),
+        EffectPreset(SHAKE, "Shake", "ক্যামেরা কাঁপে; export-এ ধাপে pulse", amount(0.4), CAT_MOTION),
+        EffectPreset(BOUNCE, "Bounce", "লাফানোর মতো নড়ে; export-এ ধাপে", amount(0.6), CAT_MOTION),
+        EffectPreset(SPIN_SLOW, "Spin ধীরে", "ধীরে ঘোরে; export-এ ধাপে ঘূর্ণন", amount(0.5), CAT_MOTION),
+        // Blur / glow
         EffectPreset(
-            VIGNETTE, "Vignette (কিনারা অন্ধকার)",
-            "চার কিনারা অন্ধকার; Preview ও export দুটোতেই",
-            mapOf("strength" to Triple(0.0, 1.0, 0.5)),
+            BLUR, "Blur", "ঝাপসা ভাব (আসল blur নয়, কাছাকাছি); Preview + export কাছাকাছি",
+            amount(0.5), CAT_BLUR_GLOW,
         ),
+        EffectPreset(GLOW, "Glow", "নরম আলোর ঝলক; Preview + export", amount(0.5), CAT_BLUR_GLOW),
         EffectPreset(
-            GRAIN, "Film Grain",
-            "পুরনো film-এর দানা; শুধু Preview (export ধাপ ১৫)",
-            mapOf("amount" to Triple(0.0, 1.0, 0.35)),
+            VIGNETTE, "Vignette", "কিনারা অন্ধকার; Preview + export",
+            mapOf("strength" to Triple(0.0, 1.0, 0.5)), CAT_BLUR_GLOW,
         ),
+        EffectPreset(GRAIN, "Grain", "পুরনো film-এর দানা; Preview + export (ধাপে)", amount(0.35), CAT_BLUR_GLOW),
+        // Colour FX
+        EffectPreset(MONO_FX, "Mono", "সাদা-কালো; Preview + export", amount(1.0), CAT_COLOUR),
+        EffectPreset(WARM_FX, "Warm", "উষ্ণ রঙ; Preview + export", amount(0.7), CAT_COLOUR),
+        EffectPreset(COOL_FX, "Cool", "ঠান্ডা রঙ; Preview + export", amount(0.7), CAT_COLOUR),
+        EffectPreset(VIVID_FX, "Vivid", "ঝকঝকে রঙ; Preview + export", amount(0.7), CAT_COLOUR),
+        EffectPreset(FADED_FX, "Faded", "পুরনো ছবির রঙ; Preview + export", amount(0.7), CAT_COLOUR),
+        EffectPreset(
+            INVERT, "Invert", "রঙ উল্টো; শুধু Preview (export-এ এখনো নয়)",
+            amount(1.0), CAT_COLOUR,
+        ),
+        // Overlay
+        EffectPreset(LETTERBOX, "Letterbox", "উপরে-নিচে কালো বার; Preview + export", amount(0.8), CAT_OVERLAY),
+        EffectPreset(BORDER_FRAME, "Border", "চারদিকে ফ্রেম; Preview + export", amount(0.7), CAT_OVERLAY),
+        EffectPreset(FLASH, "Flash", "শুরুতে সাদা ঝলক; Preview + export (ধাপে)", amount(0.8), CAT_OVERLAY),
+        EffectPreset(FADE_IN, "Fade In", "কালো থেকে আসে; Preview + export (ধাপে)", amount(1.0), CAT_OVERLAY),
+        EffectPreset(FADE_OUT, "Fade Out", "কালো হয়ে শেষ; Preview + export (ধাপে)", amount(1.0), CAT_OVERLAY),
     )
 
     fun byType(type: String): EffectPreset? = all.firstOrNull { it.type == type }
+
+    fun byCategory(category: String?): List<EffectPreset> =
+        if (category == null) all else all.filter { it.category == category }
 
     fun make(type: String, id: String, value: Double? = null): Effect? {
         val preset = byType(type) ?: return null
@@ -192,15 +260,38 @@ object EffectPresets {
         val fallback = preset?.params?.get(name)?.third ?: 0.0
         return effect.params[name]?.toDoubleOrNull() ?: fallback
     }
+
+    /** The single intensity value of an effect (first parameter). */
+    fun intensity(effect: Effect): Double {
+        val name = byType(effect.type)?.params?.keys?.firstOrNull() ?: return 0.0
+        return param(effect, name)
+    }
 }
 
-/** Preview state contributed by effect presets at one moment. */
+/** Preview/export state contributed by effect presets at one moment. */
 data class EffectState(
     val scale: Double = 1.0,
     val offsetXFraction: Double = 0.0,
     val offsetYFraction: Double = 0.0,
+    val rotationDeg: Double = 0.0,
+    val alpha: Double = 1.0,
     val vignetteStrength: Double = 0.0,
     val grainAmount: Double = 0.0,
+    /** 0..1 approximation strength (not a real blur kernel). */
+    val blurAmount: Double = 0.0,
+    val glowAmount: Double = 0.0,
+    val saturationDelta: Double = 0.0,
+    val temperatureDelta: Double = 0.0,
+    val contrastDelta: Double = 0.0,
+    val brightnessDelta: Double = 0.0,
+    /** 0 = normal colours, 1 = fully inverted. */
+    val invertAmount: Double = 0.0,
+    /** Height of each black bar as a fraction of frame height. */
+    val letterboxFraction: Double = 0.0,
+    val borderStrength: Double = 0.0,
+    val flashAlpha: Double = 0.0,
+    /** Black overlay opacity (fade-in / fade-out effects). */
+    val blackAlpha: Double = 0.0,
 )
 
 object EffectMath {
@@ -215,30 +306,117 @@ object EffectMath {
         } else {
             0.0
         }
+        val remainingMs = (clipDurationMs - positionInClipMs).coerceAtLeast(0L)
         for (effect in effects) {
+            val amount = EffectPresets.intensity(effect)
             state = when (effect.type) {
                 EffectPresets.KEN_BURNS -> {
                     val zoom = EffectPresets.param(effect, "zoom")
                     state.copy(scale = state.scale * (1.0 + (zoom - 1.0) * progress))
                 }
-                EffectPresets.SHAKE -> {
-                    val amount = EffectPresets.param(effect, "amount") * 0.012
-                    val t = positionInClipMs / 1000.0
+                EffectPresets.ZOOM_OUT ->
+                    state.copy(scale = state.scale * (1.0 + amount * (1.0 - progress)))
+                EffectPresets.PAN_LEFT, EffectPresets.PAN_RIGHT -> {
+                    val dir = if (effect.type == EffectPresets.PAN_LEFT) -1.0 else 1.0
                     state.copy(
-                        offsetXFraction = state.offsetXFraction + amount * sin(t * 31.0),
-                        offsetYFraction = state.offsetYFraction + amount * sin(t * 47.0 + 1.3),
+                        scale = state.scale * (1.0 + 0.10 * amount),
+                        offsetXFraction = state.offsetXFraction +
+                            dir * 0.07 * amount * (progress - 0.5) * 2.0,
                     )
                 }
+                EffectPresets.SHAKE -> {
+                    val a = amount * 0.012
+                    val t = positionInClipMs / 1000.0
+                    state.copy(
+                        offsetXFraction = state.offsetXFraction + a * sin(t * 31.0),
+                        offsetYFraction = state.offsetYFraction + a * sin(t * 47.0 + 1.3),
+                    )
+                }
+                EffectPresets.BOUNCE -> {
+                    val hop = abs(sin(progress * Math.PI * 3.0))
+                    state.copy(
+                        offsetYFraction = state.offsetYFraction - hop * 0.05 * amount,
+                        scale = state.scale * (1.0 + 0.04 * amount * hop),
+                    )
+                }
+                EffectPresets.SPIN_SLOW -> state.copy(
+                    rotationDeg = state.rotationDeg + (progress - 0.5) * 60.0 * amount,
+                    scale = state.scale * (1.0 + 0.12 * amount),
+                )
+                EffectPresets.BLUR -> state.copy(
+                    blurAmount = max(state.blurAmount, amount),
+                    scale = state.scale * (1.0 + 0.03 * amount),
+                )
+                EffectPresets.GLOW -> state.copy(
+                    glowAmount = max(state.glowAmount, amount),
+                    brightnessDelta = state.brightnessDelta + 0.12 * amount,
+                )
                 EffectPresets.VIGNETTE -> state.copy(
-                    vignetteStrength = EffectPresets.param(effect, "strength"),
+                    vignetteStrength = max(
+                        state.vignetteStrength,
+                        EffectPresets.param(effect, "strength"),
+                    ),
                 )
                 EffectPresets.GRAIN -> state.copy(
-                    grainAmount = EffectPresets.param(effect, "amount"),
+                    grainAmount = max(state.grainAmount, amount),
                 )
+                EffectPresets.MONO_FX -> state.copy(
+                    saturationDelta = state.saturationDelta - amount,
+                )
+                EffectPresets.WARM_FX -> state.copy(
+                    temperatureDelta = state.temperatureDelta + 0.6 * amount,
+                    saturationDelta = state.saturationDelta + 0.15 * amount,
+                )
+                EffectPresets.COOL_FX -> state.copy(
+                    temperatureDelta = state.temperatureDelta - 0.6 * amount,
+                    saturationDelta = state.saturationDelta + 0.05 * amount,
+                )
+                EffectPresets.VIVID_FX -> state.copy(
+                    saturationDelta = state.saturationDelta + 0.5 * amount,
+                    contrastDelta = state.contrastDelta + 0.15 * amount,
+                )
+                EffectPresets.FADED_FX -> state.copy(
+                    saturationDelta = state.saturationDelta - 0.35 * amount,
+                    contrastDelta = state.contrastDelta - 0.2 * amount,
+                    brightnessDelta = state.brightnessDelta + 0.06 * amount,
+                )
+                EffectPresets.INVERT -> state.copy(
+                    invertAmount = max(state.invertAmount, amount),
+                )
+                EffectPresets.LETTERBOX -> state.copy(
+                    letterboxFraction = max(state.letterboxFraction, 0.12 * amount),
+                )
+                EffectPresets.BORDER_FRAME -> state.copy(
+                    borderStrength = max(state.borderStrength, amount),
+                )
+                EffectPresets.FLASH -> {
+                    val fade = (1.0 - positionInClipMs / 600.0).coerceIn(0.0, 1.0)
+                    state.copy(flashAlpha = max(state.flashAlpha, amount * fade))
+                }
+                EffectPresets.FADE_IN -> {
+                    val fade = (1.0 - positionInClipMs / 800.0).coerceIn(0.0, 1.0)
+                    state.copy(blackAlpha = max(state.blackAlpha, amount * fade))
+                }
+                EffectPresets.FADE_OUT -> {
+                    val fade = if (clipDurationMs > 0) {
+                        (1.0 - remainingMs / 800.0).coerceIn(0.0, 1.0)
+                    } else {
+                        0.0
+                    }
+                    state.copy(blackAlpha = max(state.blackAlpha, amount * fade))
+                }
                 else -> state
             }
         }
-        return state
+        return state.copy(
+            saturationDelta = state.saturationDelta.coerceIn(-1.0, 1.0),
+            temperatureDelta = state.temperatureDelta.coerceIn(-1.0, 1.0),
+            contrastDelta = state.contrastDelta.coerceIn(-1.0, 1.0),
+            brightnessDelta = state.brightnessDelta.coerceIn(-1.0, 1.0),
+            alpha = state.alpha.coerceIn(0.0, 1.0),
+            flashAlpha = state.flashAlpha.coerceIn(0.0, 1.0),
+            blackAlpha = state.blackAlpha.coerceIn(0.0, 1.0),
+        )
     }
 }
 
