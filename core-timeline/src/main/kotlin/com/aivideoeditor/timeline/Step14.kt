@@ -405,7 +405,23 @@ object EffectMath {
                     }
                     state.copy(blackAlpha = max(state.blackAlpha, amount * fade))
                 }
-                else -> state
+                else -> {
+                    val catalogSpec = EffectCatalog.byId(effect.type)
+                    if (catalogSpec != null) {
+                        val fxState = EffectCatalog.evaluatePreview(effect, positionInClipMs)
+                        state.copy(
+                            scale = state.scale * fxState.scale,
+                            offsetXFraction = state.offsetXFraction + fxState.offsetXFraction,
+                            offsetYFraction = state.offsetYFraction + fxState.offsetYFraction,
+                            blurAmount = max(state.blurAmount, fxState.blurAmount),
+                            glowAmount = max(state.glowAmount, fxState.glowAmount),
+                            vignetteStrength = max(state.vignetteStrength, fxState.vignetteStrength),
+                            brightnessDelta = state.brightnessDelta + fxState.brightnessDelta,
+                        )
+                    } else {
+                        state
+                    }
+                }
             }
         }
         return state.copy(

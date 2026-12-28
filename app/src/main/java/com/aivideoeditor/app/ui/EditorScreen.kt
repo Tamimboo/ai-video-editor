@@ -53,6 +53,7 @@ fun EditorScreen(onBack: () -> Unit, startTool: String = "Media") {
         "Audio" to "♪",
         "Text" to "T",
         "Graphics" to "◆",
+        "Code" to "</>",
         "Effects" to "✦",
         "Transition" to "⇄",
         "Colour" to "◐",
@@ -136,6 +137,8 @@ fun EditorScreen(onBack: () -> Unit, startTool: String = "Media") {
                 color = Color(0xFF141E33),
             ) {
                 when (tool) {
+                    "Code" -> CodeCompositionScreen()
+                    "Effects" -> EffectCatalogScreen()
                     "Subtitle" -> AnalysisScreen()
                     "AI" -> AiScreen()
                     "Export" -> ProjectExportScreen()
