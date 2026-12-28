@@ -67,7 +67,7 @@
 - Cloud CI-তে unit test ও APK build সফল; PR #4 merge হয়েছে
   (Tamim-এর অনুমতিতে, 2026-12-28)।
 
-## ধাপ ৪ — চলছে
+## ধাপ ৪ — সম্পন্ন
 - Tamim ধাপ ৪ শুরু করার অনুমতি দিয়েছেন (2026-12-28)।
 - Timeline engine: add, cut (ripple), split, move, trim, delete,
   speed, transition, music, captions, look, lock; validation
@@ -77,8 +77,22 @@
 - নতুন library নেই।
 
 পরীক্ষিত:
-- Cloud CI-তে সব unit test পাস (PR-এর CI ফল দেখো)।
+- Cloud CI-তে সব unit test পাস; PR #5 merge হয়েছে
+  (Tamim-এর অনুমতিতে, 2026-12-28)।
+
+## ধাপ ৫ — চলছে
+- Tamim ধাপ ৫ শুরু করার অনুমতি দিয়েছেন (2026-12-28)।
+- Project tab: নতুন project, video import (metadata: duration,
+  resolution, rotation, bitrate, mime), thumbnail তৈরি ও সংরক্ষণ।
+- Room 2.8.5 (Apache 2.0) + KSP 2.3.15; project timeline JSON
+  (format version 1) Room-এ autosave হয় প্রতিটি বদলে।
+- Media ফাইল copy/modify হয় না; content Uri ও persistable read
+  permission সংরক্ষণ হয়।
+
+পরীক্ষিত:
+- Cloud CI-তে test ও APK build (PR-এর CI ফল দেখো)।
 
 অপরীক্ষিত:
-- আসল video দিয়ে engine + preview একসঙ্গে (ধাপ ৬)।
-- JSON save/load (ধাপ ৫-এ Room-এর সঙ্গে)।
+- Oppo A95-এ import, thumbnail দেখা, অ্যাপ বন্ধ করে আবার খুললে
+  project থেকে যাওয়া।
+- HDR/VFR video-র metadata ঠিক আসা কি না।
