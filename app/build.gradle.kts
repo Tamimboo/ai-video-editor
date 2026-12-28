@@ -59,7 +59,7 @@ android {
 
 dependencies {
     // Step 10: sherpa-onnx v2.0.4 (Apache 2.0). The AAR is fetched
-    // and SHA-256-verified at build time into app/libs (see below);
+    // and SHA-256-verified at build time into app/libs (below);
     // never committed to the repo.
     implementation(files("libs/sherpa-onnx-static-link-onnxruntime-2.0.4.aar"))
     implementation(project(":core-timeline"))
@@ -86,10 +86,13 @@ dependencies {
     testImplementation(libs.junit)
 }
 
+
 // Step 10: fetch the sherpa-onnx AAR once per checkout and verify
 // its SHA-256 against the digest published on the GitHub release
 // (k2-fsa/sherpa-onnx v2.0.4, verified 2026-12-28). The AAR is a
-// build input only; it is gitignored and never committed.
+// build input only; it is gitignored and never committed. (The
+// GitHub integration cannot edit workflow files, so this lives in
+// the build script instead of CI YAML.)
 val sherpaAar = file("libs/sherpa-onnx-static-link-onnxruntime-2.0.4.aar")
 val sherpaSha256 = "0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087"
 fun sha256Of(target: java.io.File): String {
@@ -102,18 +105,55 @@ fun sha256Of(target: java.io.File): String {
             digest.update(buffer, 0, read)
         }
     }
-    return digest.digest().joinToString("") { "%02x".format(it) }
+    return digest.digest().joinToString("") { byte ->
+        "%02x".format(byte.toInt() and 0xFF)
+    }
 }
 if (!sherpaAar.exists() || sha256Of(sherpaAar) != sherpaSha256) {
     sherpaAar.parentFile.mkdirs()
-    val url = java.net.URI(
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/" +
-            "v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar",
-    ).toURL()
-    url.openStream().use { input ->
-        sherpaAar.outputStream().use { output -> input.copyTo(output) }
+    var lastError: Exception? = null
+    var downloaded = false
+    for (attempt in 1..3) {
+        try {
+            var url = java.net.URI(
+                "https://github.com/k2-fsa/sherpa-onnx/releases/download/" +
+                    "v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar",
+            ).toURL()
+            var redirects = 0
+            while (true) {
+                val connection = url.openConnection() as java.net.HttpURLConnection
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = 30_000
+                connection.readTimeout = 120_000
+                connection.setRequestProperty("User-Agent", "ai-video-editor-build")
+                val code = connection.responseCode
+                if (code in 300..399) {
+                    val location = connection.getHeaderField("Location")
+                        ?: error("redirect without Location")
+                    connection.disconnect()
+                    url = java.net.URI(location).toURL()
+                    redirects++
+                    check(redirects <= 5) { "too many redirects" }
+                    continue
+                }
+                check(code in 200..299) { "AAR download HTTP $code" }
+                connection.inputStream.use { input ->
+                    sherpaAar.outputStream().use { output -> input.copyTo(output) }
+                }
+                connection.disconnect()
+                break
+            }
+            downloaded = true
+            break
+        } catch (e: Exception) {
+            lastError = e
+            System.err.println("sherpa-onnx AAR download attempt $attempt failed: $e")
+        }
     }
-    check(sha256Of(sherpaAar) == sherpaSha256) {
-        "sherpa-onnx AAR checksum mismatch; refusing to build"
+    check(downloaded) { "sherpa-onnx AAR download failed: $lastError" }
+    val actual = sha256Of(sherpaAar)
+    System.err.println("sherpa-onnx AAR size=${sherpaAar.length()} sha256=$actual")
+    check(actual == sherpaSha256) {
+        "sherpa-onnx AAR checksum mismatch: $actual"
     }
 }
