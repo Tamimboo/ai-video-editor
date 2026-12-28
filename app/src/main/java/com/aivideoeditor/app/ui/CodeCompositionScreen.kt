@@ -162,9 +162,8 @@ fun CodeCompositionScreen() {
                 valueRange = 0f..maxFrame.toFloat(),
             )
             if (compiledScene != null) {
-                val firstLayer = compiledScene.layers.firstOrNull()
-                if (firstLayer != null) {
-                    val eval = MgEvaluator.evaluate(firstLayer, currentMs)
+                val eval = MgEvaluator.evaluate(compiledScene, currentMs).firstOrNull()
+                if (eval != null) {
                     Text(
                         "Preview State → opacity=${"%.2f".format(eval.opacity)}, " +
                             "scale=${"%.2f".format(eval.scale)}, " +
