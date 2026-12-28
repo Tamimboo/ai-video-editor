@@ -53,8 +53,11 @@ data class FootageIndex(
                     Regex("\"$name\":(-?\\d+)").find(json)?.groupValues?.get(1)?.toLong() ?: 0L
 
                 fun rangesField(name: String): List<TimeRange> {
-                    val body = Regex("\"$name\":\\[(.*?)]](?=[,}])")
-                        .find(json)?.groupValues?.get(1) ?: return emptyList()
+                    val start = json.indexOf("\"$name\":")
+                    if (start < 0) return emptyList()
+                    val rest = json.substring(start)
+                    val end = rest.indexOf("]]")
+                    val body = if (end >= 0) rest.substring(0, end + 2) else rest
                     return Regex("\\[(\\d+),(\\d+)]").findAll(body)
                         .map { TimeRange(it.groupValues[1].toLong(), it.groupValues[2].toLong()) }
                         .toList()
