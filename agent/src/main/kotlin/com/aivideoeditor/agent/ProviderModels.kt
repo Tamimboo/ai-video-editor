@@ -28,8 +28,8 @@ data class ProviderModel(
         if (isFree) return "Free"
         val prompt = promptPrice ?: return "দাম জানা নেই"
         val completion = completionPrice ?: return "দাম জানা নেই"
-        return "$${"%.2f".format(prompt * 1_000_000)}/" +
-            "$${"%.2f".format(completion * 1_000_000)} প্রতি 1M token"
+        return "$" + "%.2f".format(prompt * 1_000_000) + "/$" +
+            "%.2f".format(completion * 1_000_000) + " প্রতি 1M token"
     }
 }
 
