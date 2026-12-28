@@ -2,9 +2,12 @@ package com.aivideoeditor.app.engine
 
 import android.content.Context
 import android.net.Uri
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.SpeedProvider
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.Presentation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.transformer.Composition
@@ -152,6 +155,23 @@ class ExoPlayerPreviewEngine(
     fun applySpeed(speed: Float) {
         videoPlayer.playbackParameters = PlaybackParameters(speed)
     }
+
+    /** Video segment under the playhead (step 8: speed/rotate/filter). */
+    fun currentVideoSegment(positionMs: Long): RenderSegment? =
+        plan?.layers
+            ?.filter { it.type == TrackType.VIDEO && !it.hidden }
+            ?.flatMap { it.segments }
+            ?.firstOrNull { positionMs in it.startMs until it.endMs }
+
+    /** Text/sticker segments visible at this position (step 8). */
+    fun activeTexts(positionMs: Long): List<RenderSegment> =
+        plan?.layers
+            ?.filter {
+                (it.type == TrackType.OVERLAY || it.type == TrackType.SUBTITLE) && !it.hidden
+            }
+            ?.flatMap { it.segments }
+            ?.filter { it.text != null && positionMs in it.startMs until it.endMs }
+            ?: emptyList()
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -190,12 +210,24 @@ class TransformerExportEngine(
         }
         val videoItems = videoSegments.mapNotNull { segment ->
             val uri = resolveUri(segment.sourceId) ?: return@mapNotNull null
+            val videoEffects = mutableListOf<androidx.media3.common.Effect>(
+                Presentation.createForHeight(settings.heightPx),
+            )
+            if (segment.color.saturation != 0.0) {
+                videoEffects += HslAdjustment.Builder()
+                    .adjustSaturation((segment.color.saturation * 100.0).toFloat())
+                    .build()
+            }
             EditedMediaItem.Builder(clippedItem(uri, segment))
-                .setEffects(
-                    Effects(
-                        emptyList(),
-                        listOf(Presentation.createForHeight(settings.heightPx)),
-                    ),
+                .setEffects(Effects(emptyList(), videoEffects))
+                .setSpeed(
+                    object : SpeedProvider {
+                        override fun getSpeed(timeUs: Long): Float =
+                            segment.speed.toFloat()
+
+                        override fun getNextSpeedChangeTimeUs(timeUs: Long): Long =
+                            C.TIME_UNSET
+                    },
                 )
                 .setRemoveAudio(false)
                 .build()

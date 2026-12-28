@@ -68,6 +68,19 @@ object ProjectJson {
             )
         }
         c.put(
+            "transform",
+            JSONObject()
+                .put("scale", clip.transform.scale)
+                .put("offsetXFraction", clip.transform.offsetXFraction)
+                .put("offsetYFraction", clip.transform.offsetYFraction)
+                .put("rotationDegrees", clip.transform.rotationDegrees)
+                .put("opacity", clip.transform.opacity)
+                .put("cropLeftFraction", clip.transform.cropLeftFraction)
+                .put("cropTopFraction", clip.transform.cropTopFraction)
+                .put("cropRightFraction", clip.transform.cropRightFraction)
+                .put("cropBottomFraction", clip.transform.cropBottomFraction),
+        )
+        c.put(
             "audio",
             JSONObject()
                 .put("volume", clip.audio.volume)
@@ -138,6 +151,7 @@ object ProjectJson {
     }
 
     private fun decodeClip(c: JSONObject): Clip {
+        val transformJson = c.optJSONObject("transform")
         val audioJson = c.optJSONObject("audio")
         val colorJson = c.optJSONObject("color")
         val transitionJson = c.optJSONObject("transitionIn")
@@ -167,7 +181,17 @@ object ProjectJson {
             createdBy = runCatching { CreatedBy.valueOf(c.optString("createdBy", "USER")) }
                 .getOrDefault(CreatedBy.USER),
             locked = c.optBoolean("locked", false),
-            transform = Transform(),
+            transform = Transform(
+                scale = transformJson?.optDouble("scale", 1.0) ?: 1.0,
+                offsetXFraction = transformJson?.optDouble("offsetXFraction", 0.0) ?: 0.0,
+                offsetYFraction = transformJson?.optDouble("offsetYFraction", 0.0) ?: 0.0,
+                rotationDegrees = transformJson?.optDouble("rotationDegrees", 0.0) ?: 0.0,
+                opacity = transformJson?.optDouble("opacity", 1.0) ?: 1.0,
+                cropLeftFraction = transformJson?.optDouble("cropLeftFraction", 0.0) ?: 0.0,
+                cropTopFraction = transformJson?.optDouble("cropTopFraction", 0.0) ?: 0.0,
+                cropRightFraction = transformJson?.optDouble("cropRightFraction", 0.0) ?: 0.0,
+                cropBottomFraction = transformJson?.optDouble("cropBottomFraction", 0.0) ?: 0.0,
+            ),
             audio = AudioSettings(
                 volume = audioJson?.optDouble("volume", 1.0) ?: 1.0,
                 fadeInMs = audioJson?.optLong("fadeInMs", 0L) ?: 0L,

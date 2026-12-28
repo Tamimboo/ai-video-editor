@@ -19,9 +19,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,15 +43,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.aivideoeditor.app.data.ProjectRepository
+import com.aivideoeditor.timeline.AddClip
+import com.aivideoeditor.timeline.ApplyLook
 import com.aivideoeditor.timeline.Clip
+import com.aivideoeditor.timeline.ColorSettings
+import com.aivideoeditor.timeline.DeleteClip
 import com.aivideoeditor.timeline.CommandResult
 import com.aivideoeditor.timeline.CreatedBy
 import com.aivideoeditor.timeline.DefaultTimelineEngine
 import com.aivideoeditor.timeline.MoveClip
 import com.aivideoeditor.timeline.Project
+import com.aivideoeditor.timeline.SetSpeed
+import com.aivideoeditor.timeline.SetTransform
+import com.aivideoeditor.timeline.SplitClip
 import com.aivideoeditor.timeline.TimelineCommand
 import com.aivideoeditor.timeline.TrackType
 import com.aivideoeditor.timeline.TrimClip
+import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -76,6 +86,8 @@ fun TimelineScreen() {
     var pxPerSecond by remember { mutableFloatStateOf(40f) }
     var dragClipId by remember { mutableStateOf<String?>(null) }
     var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+    var showTextDialog by remember { mutableStateOf(false) }
+    var textInput by remember { mutableStateOf("") }
 
     fun applyCommand(command: TimelineCommand, successMessage: String) {
         val current = project ?: return
@@ -89,6 +101,59 @@ fun TimelineScreen() {
                 status = "হয়নি: " + result.errors.joinToString { it.message }
             }
         }
+    }
+
+    fun applyRound(commands: List<TimelineCommand>, successMessage: String) {
+        val current = project ?: return
+        when (val result = engine.applyRound(current, commands, UUID.randomUUID().toString())) {
+            is CommandResult.Applied -> {
+                project = result.project
+                repository.save(result.project)
+                status = successMessage
+            }
+            is CommandResult.Rejected -> {
+                status = "হয়নি: " + result.errors.joinToString { it.message }
+            }
+        }
+    }
+
+    fun addOverlayText(text: String, label: String) {
+        val current = project ?: return
+        val overlay = current.tracks.firstOrNull { it.type == TrackType.OVERLAY }
+        if (overlay == null) {
+            status = "Overlay track নেই।"
+            return
+        }
+        // Place at the playhead, shifting right past any overlap.
+        var start = playheadMs
+        val duration = 3_000L
+        var moved = true
+        while (moved) {
+            moved = false
+            for (clip in overlay.clips) {
+                if (start < clip.endMs && start + duration > clip.startMs) {
+                    start = clip.endMs
+                    moved = true
+                }
+            }
+        }
+        applyCommand(
+            AddClip(
+                trackId = overlay.id,
+                clip = Clip(
+                    id = UUID.randomUUID().toString(),
+                    sourceId = "text",
+                    sourceInMs = 0L,
+                    sourceOutMs = duration,
+                    startMs = start,
+                    createdBy = CreatedBy.USER,
+                    text = text,
+                ),
+                actor = CreatedBy.USER,
+                reason = "manual $label",
+            ),
+            "$label যোগ হয়েছে ${start / 1000.0} সেকেন্ডে (৩ সেকেন্ড)। Preview-তে দেখা যাবে।",
+        )
     }
 
     LaunchedEffect(Unit) {
@@ -115,7 +180,7 @@ fun TimelineScreen() {
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Timeline (ধাপ ৭)", style = MaterialTheme.typography.titleMedium)
+        Text("Timeline (ধাপ ৮: manual tools)", style = MaterialTheme.typography.titleMedium)
         Text(status, style = MaterialTheme.typography.bodyMedium)
         Text(
             "Playhead: ${playheadMs / 1000.0} সেকেন্ড",
@@ -377,9 +442,124 @@ fun TimelineScreen() {
                     trimEnd(selectedClip, 500L) { cmd -> applyCommand(cmd, "শেষ বাড়ানো হয়েছে।") }
                 }) { Text("শেষ +0.5s") }
             }
+
+            Text(
+                "Speed: ${selectedClip.speed}x, ঘূর্ণন: ${selectedClip.transform.rotationDegrees}°, " +
+                    "filter: ${selectedClip.color.lookId ?: "স্বাভাবিক"}",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    applyCommand(
+                        SplitClip(selectedClip.id, playheadMs, CreatedBy.USER, "manual split"),
+                        "Playhead-এ clip কাটা হয়েছে।",
+                    )
+                }) { Text("কাটো (split)") }
+                OutlinedButton(onClick = {
+                    applyCommand(
+                        DeleteClip(selectedClip.id, CreatedBy.USER, "manual delete"),
+                        "Clip মুছে ফেলা হয়েছে। Undo দিয়ে ফেরানো যাবে।",
+                    )
+                    selectedClipId = null
+                }) { Text("মুছো") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    swapWithNeighbor(currentProject, selectedClip, -1) { cmds ->
+                        applyRound(cmds, "Clip আগেরটার সঙ্গে জায়গা বদলেছে।")
+                    }
+                }) { Text("◀ আগে") }
+                OutlinedButton(onClick = {
+                    swapWithNeighbor(currentProject, selectedClip, 1) { cmds ->
+                        applyRound(cmds, "Clip পরেরটার সঙ্গে জায়গা বদলেছে।")
+                    }
+                }) { Text("পরে ▶") }
+            }
+            Text("Speed বেছে নাও:", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0.5, 1.0, 1.5, 2.0).forEach { speed ->
+                    OutlinedButton(onClick = {
+                        applyCommand(
+                            SetSpeed(selectedClip.id, speed, CreatedBy.USER, "manual speed"),
+                            "Speed ${speed}x করা হয়েছে।",
+                        )
+                    }) { Text("${speed}x") }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    val rotated = selectedClip.transform.copy(
+                        rotationDegrees = (selectedClip.transform.rotationDegrees + 90.0) % 360.0,
+                    )
+                    applyCommand(
+                        SetTransform(selectedClip.id, rotated, CreatedBy.USER, "manual rotate"),
+                        "Clip ৯০° ঘোরানো হয়েছে। Preview-তে দেখা যাবে।",
+                    )
+                }) { Text("ঘোরাও ৯০°") }
+                OutlinedButton(onClick = {
+                    val next = nextCrop(selectedClip)
+                    applyCommand(
+                        SetTransform(selectedClip.id, next, CreatedBy.USER, "manual crop"),
+                        "Crop বদলানো হয়েছে (export-এ crop এখনো আসে না)।",
+                    )
+                }) { Text("Crop বদলাও") }
+            }
+            Text("Filter বেছে নাও:", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                lookPresets().forEach { (label, color) ->
+                    OutlinedButton(onClick = {
+                        applyCommand(
+                            ApplyLook(selectedClip.id, color, CreatedBy.USER, "manual filter"),
+                            "Filter: $label লাগানো হয়েছে।",
+                        )
+                    }) { Text(label) }
+                }
+            }
         } else {
             Text("কোনো clip বাছাই করা হয়নি। Clip-এ tap করো।")
         }
+
+        Text("Text ও sticker (playhead-এর জায়গায়, ৩ সেকেন্ড):", style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { showTextDialog = true }) { Text("Text যোগ করো") }
+            listOf("⭐", "❤️", "🔥", "👍").forEach { sticker ->
+                OutlinedButton(onClick = { addOverlayText(sticker, "Sticker") }) {
+                    Text(sticker)
+                }
+            }
+        }
+        Text(
+            "Text/sticker Preview-তে দেখা যাবে; export-এ text এখনো আসে না (পরে আসবে)।",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+
+    if (showTextDialog) {
+        AlertDialog(
+            onDismissRequest = { showTextDialog = false },
+            title = { Text("Text লেখো") },
+            text = {
+                OutlinedTextField(
+                    value = textInput,
+                    onValueChange = { textInput = it },
+                    label = { Text("তোমার লেখা") },
+                    singleLine = false,
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val value = textInput.trim()
+                    showTextDialog = false
+                    if (value.isNotEmpty()) {
+                        addOverlayText(value, "Text")
+                        textInput = ""
+                    }
+                }) { Text("যোগ করো") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showTextDialog = false }) { Text("বাতিল") }
+            },
+        )
     }
 }
 
@@ -461,4 +641,65 @@ private fun clipColor(type: TrackType): Color = when (type) {
     TrackType.MUSIC -> Color(0xFF1565C0)
     TrackType.SUBTITLE -> Color(0xFFEF6C00)
     TrackType.EFFECT -> Color(0xFFAD1457)
+}
+
+
+private fun lookPresets(): List<Pair<String, ColorSettings>> = listOf(
+    "স্বাভাবিক" to ColorSettings(lookId = null),
+    "Warm" to ColorSettings(lookId = "warm", saturation = 0.2, temperature = 0.4),
+    "Cool" to ColorSettings(lookId = "cool", saturation = 0.1, temperature = -0.4),
+    "Mono" to ColorSettings(lookId = "mono", saturation = -1.0),
+)
+
+/** Cycles crop presets: none -> 10% all sides -> 25% left/right -> none. */
+private fun nextCrop(clip: Clip): com.aivideoeditor.timeline.Transform {
+    val tr = clip.transform
+    return when {
+        tr.cropLeftFraction == 0.0 && tr.cropTopFraction == 0.0 ->
+            tr.copy(
+                cropLeftFraction = 0.1, cropRightFraction = 0.1,
+                cropTopFraction = 0.1, cropBottomFraction = 0.1,
+            )
+        tr.cropTopFraction > 0.0 ->
+            tr.copy(
+                cropLeftFraction = 0.25, cropRightFraction = 0.25,
+                cropTopFraction = 0.0, cropBottomFraction = 0.0,
+            )
+        else -> tr.copy(
+            cropLeftFraction = 0.0, cropRightFraction = 0.0,
+            cropTopFraction = 0.0, cropBottomFraction = 0.0,
+        )
+    }
+}
+
+/**
+ * Reorder: swap the clip with its neighbour on the same track.
+ * Three moves in one atomic round (via a far temporary slot) so the
+ * engine's overlap validation passes at every intermediate step.
+ */
+private fun swapWithNeighbor(
+    project: Project,
+    clip: Clip,
+    direction: Int,
+    apply: (List<TimelineCommand>) -> Unit,
+) {
+    val track = project.trackOf(clip.id) ?: return
+    val sorted = track.clips.sortedBy { it.startMs }
+    val index = sorted.indexOfFirst { it.id == clip.id }
+    val neighborIndex = index + direction
+    if (index < 0 || neighborIndex !in sorted.indices) return
+    val neighbor = sorted[neighborIndex]
+    val left = if (direction < 0) neighbor else clip
+    val right = if (direction < 0) clip else neighbor
+    val tempStart = project.durationMs + clip.durationMs + neighbor.durationMs + 10_000L
+    apply(
+        listOf(
+            MoveClip(left.id, track.id, tempStart, CreatedBy.USER, "reorder temp"),
+            MoveClip(right.id, track.id, left.startMs, CreatedBy.USER, "reorder"),
+            MoveClip(
+                left.id, track.id, left.startMs + right.durationMs,
+                CreatedBy.USER, "reorder",
+            ),
+        ),
+    )
 }
