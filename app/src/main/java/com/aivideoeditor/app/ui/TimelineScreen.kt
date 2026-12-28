@@ -24,6 +24,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,12 +54,21 @@ import com.aivideoeditor.timeline.CreatedBy
 import com.aivideoeditor.timeline.DefaultTimelineEngine
 import com.aivideoeditor.timeline.MoveClip
 import com.aivideoeditor.timeline.Project
+import com.aivideoeditor.timeline.SetAudio
 import com.aivideoeditor.timeline.SetSpeed
 import com.aivideoeditor.timeline.SetTransform
 import com.aivideoeditor.timeline.SplitClip
 import com.aivideoeditor.timeline.TimelineCommand
 import com.aivideoeditor.timeline.TrackType
 import com.aivideoeditor.timeline.TrimClip
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.MediaRecorder
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import java.io.File
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -88,6 +98,8 @@ fun TimelineScreen() {
     var dragOffsetPx by remember { mutableFloatStateOf(0f) }
     var showTextDialog by remember { mutableStateOf(false) }
     var textInput by remember { mutableStateOf("") }
+    var recording by remember { mutableStateOf(false) }
+    val voiceRecorder = remember { VoiceRecorderHolder() }
 
     fun applyCommand(command: TimelineCommand, successMessage: String) {
         val current = project ?: return
@@ -154,6 +166,109 @@ fun TimelineScreen() {
             ),
             "$label যোগ হয়েছে ${start / 1000.0} সেকেন্ডে (৩ সেকেন্ড)। Preview-তে দেখা যাবে।",
         )
+    }
+
+    fun onAudioAdded(
+        updated: Project?,
+        mediaName: String?,
+        error: String?,
+        label: String,
+    ) {
+        // Repository callbacks arrive on its IO thread; post to main.
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            if (updated != null) {
+                project = updated
+                if (mediaName != null) {
+                    val clip = updated.tracks.flatMap { it.clips }
+                        .maxByOrNull { it.startMs }
+                    if (clip != null) {
+                        mediaNames = mediaNames + (clip.sourceId to mediaName)
+                        selectedClipId = clip.id
+                    }
+                }
+                status = "$label যোগ হয়েছে। Preview-তে শুনতে পাবে।"
+            } else {
+                status = "হয়নি: ${error ?: "অজানা সমস্যা"}"
+            }
+        }
+    }
+
+    fun startRecording() {
+        val current = project
+        if (current == null) {
+            status = "আগে project বানাও।"
+            return
+        }
+        try {
+            val dir = File(context.filesDir, "voiceover").apply { mkdirs() }
+            val file = File(dir, "voice-${System.currentTimeMillis()}.m4a")
+            val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(context)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
+            recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            recorder.setAudioSamplingRate(44100)
+            recorder.setAudioEncodingBitRate(128000)
+            recorder.setOutputFile(file.absolutePath)
+            recorder.prepare()
+            recorder.start()
+            voiceRecorder.recorder = recorder
+            voiceRecorder.file = file
+            voiceRecorder.startPlayheadMs = playheadMs
+            recording = true
+            status = "Recording চলছে… শেষ হলে থামাও চাপো।"
+        } catch (e: Exception) {
+            recording = false
+            status = "Recording শুরু হয়নি: ${e.message ?: "অজানা সমস্যা"}"
+        }
+    }
+
+    fun stopRecording() {
+        val current = project
+        val recorder = voiceRecorder.recorder
+        val file = voiceRecorder.file
+        recording = false
+        voiceRecorder.recorder = null
+        voiceRecorder.file = null
+        if (recorder == null || file == null || current == null) return
+        try {
+            recorder.stop()
+        } catch (e: Exception) {
+            status = "Recording খুব ছোট ছিল, যোগ হয়নি। আবার চেষ্টা করো।"
+            runCatching { recorder.release() }
+            return
+        }
+        runCatching { recorder.release() }
+        status = "Voice-over যোগ হচ্ছে…"
+        repository.addRecordedVoice(current, file, voiceRecorder.startPlayheadMs) { updated, media, error ->
+            onAudioAdded(updated, media?.displayName, error, "Voice-over")
+        }
+    }
+
+    val musicLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        val current = project
+        if (uri != null && current != null) {
+            status = "Music যোগ হচ্ছে…"
+            repository.importMusic(current, uri, playheadMs) { updated, media, error ->
+                onAudioAdded(updated, media?.displayName, error, "Music")
+            }
+        }
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            startRecording()
+        } else {
+            status = "Microphone-এর অনুমতি না দিলে voice-over record করা যাবে না।"
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -515,6 +630,89 @@ fun TimelineScreen() {
                     }) { Text(label) }
                 }
             }
+            Text(
+                "শব্দ (ধাপ ৯): volume ${(selectedClip.audio.volume * 100).toInt()}%, " +
+                    "fade in ${selectedClip.audio.fadeInMs / 1000.0}s, " +
+                    "fade out ${selectedClip.audio.fadeOutMs / 1000.0}s" +
+                    if (selectedClip.audio.duckUnderVoice) ", ducking চালু" else "",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            val volumeDraft = remember(selectedClip.id, selectedClip.audio.volume) {
+                mutableFloatStateOf(selectedClip.audio.volume.toFloat())
+            }
+            Text("Volume: ${(volumeDraft.floatValue * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+            Slider(
+                value = volumeDraft.floatValue,
+                onValueChange = { volumeDraft.floatValue = it },
+                onValueChangeFinished = {
+                    applyCommand(
+                        SetAudio(
+                            selectedClip.id,
+                            selectedClip.audio.copy(volume = volumeDraft.floatValue.toDouble()),
+                            CreatedBy.USER,
+                            "manual volume",
+                        ),
+                        "Volume ${(volumeDraft.floatValue * 100).toInt()}% করা হয়েছে।",
+                    )
+                },
+                valueRange = 0f..1.5f,
+            )
+            Text("Fade in বেছে নাও:", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0L, 500L, 1000L, 2000L).forEach { fadeMs ->
+                    OutlinedButton(onClick = {
+                        applyCommand(
+                            SetAudio(
+                                selectedClip.id,
+                                selectedClip.audio.copy(fadeInMs = fadeMs),
+                                CreatedBy.USER,
+                                "manual fade in",
+                            ),
+                            "Fade in ${fadeMs / 1000.0}s করা হয়েছে।",
+                        )
+                    }) { Text("${fadeMs / 1000.0}s") }
+                }
+            }
+            Text("Fade out বেছে নাও:", style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0L, 500L, 1000L, 2000L).forEach { fadeMs ->
+                    OutlinedButton(onClick = {
+                        applyCommand(
+                            SetAudio(
+                                selectedClip.id,
+                                selectedClip.audio.copy(fadeOutMs = fadeMs),
+                                CreatedBy.USER,
+                                "manual fade out",
+                            ),
+                            "Fade out ${fadeMs / 1000.0}s করা হয়েছে।",
+                        )
+                    }) { Text("${fadeMs / 1000.0}s") }
+                }
+            }
+            OutlinedButton(onClick = {
+                val next = !selectedClip.audio.duckUnderVoice
+                applyCommand(
+                    SetAudio(
+                        selectedClip.id,
+                        selectedClip.audio.copy(duckUnderVoice = next),
+                        CreatedBy.USER,
+                        "manual ducking",
+                    ),
+                    if (next) {
+                        "Ducking চালু: কথা থাকলে এই clip-এর শব্দ কমে যাবে।"
+                    } else {
+                        "Ducking বন্ধ করা হয়েছে।"
+                    },
+                )
+            }) {
+                Text(
+                    if (selectedClip.audio.duckUnderVoice) {
+                        "Ducking বন্ধ করো"
+                    } else {
+                        "Ducking চালু করো (কথার সময় শব্দ কমবে)"
+                    },
+                )
+            }
         } else {
             Text("কোনো clip বাছাই করা হয়নি। Clip-এ tap করো।")
         }
@@ -530,6 +728,33 @@ fun TimelineScreen() {
         }
         Text(
             "Text/sticker Preview-তে দেখা যাবে; export-এ text এখনো আসে না (পরে আসবে)।",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text("Music ও voice-over (ধাপ ৯, playhead-এর জায়গায়):", style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { musicLauncher.launch(arrayOf("audio/*")) }) {
+                Text("Music যোগ করো")
+            }
+            if (recording) {
+                Button(onClick = { stopRecording() }) { Text("⏹ Recording থামাও") }
+            } else {
+                OutlinedButton(onClick = {
+                    val granted = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.RECORD_AUDIO,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (granted) {
+                        startRecording()
+                    } else {
+                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                }) { Text("🎙 Voice-over record") }
+            }
+        }
+        Text(
+            "Music যোগ করলে ducking চালু থাকে: কথা থাকলে music নিজে কমে যাবে, " +
+                "যাতে কথা পরিষ্কার শোনা যায়। Volume ১০০%-এর বেশি preview-তে " +
+                "১০০%-এ আটকে থাকে, export-এ পুরোটা যায়।",
             style = MaterialTheme.typography.bodySmall,
         )
     }
@@ -703,4 +928,11 @@ private fun swapWithNeighbor(
             ),
         ),
     )
+}
+
+/** Holds the in-progress voice-over recorder across recompositions. */
+private class VoiceRecorderHolder {
+    var recorder: MediaRecorder? = null
+    var file: File? = null
+    var startPlayheadMs: Long = 0L
 }

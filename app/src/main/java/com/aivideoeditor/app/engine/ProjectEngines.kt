@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.UnstableApi
@@ -25,6 +27,10 @@ import com.aivideoeditor.timeline.RenderPlan
 import com.aivideoeditor.timeline.RenderSegment
 import com.aivideoeditor.timeline.TrackType
 import java.io.File
+import java.nio.ByteBuffer
+
+/** Music level while speech is present (step 9 ducking). */
+const val DUCK_FACTOR: Double = 0.25
 
 /**
  * Step 6: real preview/export engines consuming the same RenderPlan.
@@ -41,6 +47,7 @@ class ExoPlayerPreviewEngine(
 
     val videoPlayer: ExoPlayer = ExoPlayer.Builder(context).build()
     private val musicPlayer: ExoPlayer = ExoPlayer.Builder(context).build()
+    private val voicePlayer: ExoPlayer = ExoPlayer.Builder(context).build()
     private var plan: RenderPlan? = null
 
     override val capabilities = EngineCapabilities(
@@ -64,29 +71,95 @@ class ExoPlayerPreviewEngine(
         videoPlayer.setMediaItems(items)
         videoPlayer.prepare()
 
-        val musicSegments = plan.layers
-            .filter { (it.type == TrackType.MUSIC || it.type == TrackType.VOICE) && !it.muted }
+        loadAudioPlayer(musicPlayer, plan, TrackType.MUSIC)
+        loadAudioPlayer(voicePlayer, plan, TrackType.VOICE)
+        applyVolumes(0L)
+    }
+
+    private fun loadAudioPlayer(player: ExoPlayer, plan: RenderPlan, type: TrackType) {
+        val segments = plan.layers
+            .filter { it.type == type && !it.muted }
             .flatMap { it.segments }
             .sortedBy { it.startMs }
-        val musicItems = musicSegments.mapNotNull { segment ->
+        val items = segments.mapNotNull { segment ->
             resolveUri(segment.sourceId)?.let { uri -> clippedItem(uri, segment) }
         }
-        if (musicItems.isNotEmpty()) {
-            musicPlayer.setMediaItems(musicItems)
-            musicPlayer.prepare()
+        if (items.isNotEmpty()) {
+            player.setMediaItems(items)
+            player.prepare()
         } else {
-            musicPlayer.clearMediaItems()
+            player.clearMediaItems()
+        }
+    }
+
+    private fun segmentsOf(type: TrackType): List<RenderSegment> =
+        plan?.layers
+            ?.filter { it.type == type && !it.muted && !it.hidden }
+            ?.flatMap { it.segments }
+            ?.sortedBy { it.startMs }
+            ?: emptyList()
+
+    private fun segmentAt(type: TrackType, positionMs: Long): RenderSegment? =
+        segmentsOf(type).firstOrNull { positionMs in it.startMs until it.endMs }
+
+    /** Fade envelope 0..1 at a timeline position inside a segment. */
+    private fun fadeFactor(segment: RenderSegment, positionMs: Long): Double {
+        val intoMs = positionMs - segment.startMs
+        val remainingMs = segment.endMs - positionMs
+        var factor = 1.0
+        if (segment.audio.fadeInMs > 0L && intoMs < segment.audio.fadeInMs) {
+            factor = minOf(factor, intoMs.toDouble() / segment.audio.fadeInMs)
+        }
+        if (segment.audio.fadeOutMs > 0L && remainingMs < segment.audio.fadeOutMs) {
+            factor = minOf(factor, remainingMs.toDouble() / segment.audio.fadeOutMs)
+        }
+        return factor.coerceIn(0.0, 1.0)
+    }
+
+    /**
+     * Step 9 preview volumes: clip volume + fades for video/music/voice,
+     * and music ducking (to 25%) while voice-over or video speech is
+     * present, when the music clip has duckUnderVoice on. ExoPlayer
+     * volume caps at 1.0, so >100% boost is export-only.
+     */
+    fun applyVolumes(positionMs: Long) {
+        val video = segmentAt(TrackType.VIDEO, positionMs)
+        videoPlayer.volume = if (video != null) {
+            (video.audio.volume * fadeFactor(video, positionMs)).toFloat().coerceIn(0f, 1f)
+        } else {
+            1f
+        }
+        val voice = segmentAt(TrackType.VOICE, positionMs)
+        voicePlayer.volume = if (voice != null) {
+            (voice.audio.volume * fadeFactor(voice, positionMs)).toFloat().coerceIn(0f, 1f)
+        } else {
+            1f
+        }
+        val music = segmentAt(TrackType.MUSIC, positionMs)
+        musicPlayer.volume = if (music != null) {
+            val duck = if (music.audio.duckUnderVoice && (voice != null || video != null)) {
+                DUCK_FACTOR
+            } else {
+                1.0
+            }
+            (music.audio.volume * fadeFactor(music, positionMs) * duck)
+                .toFloat().coerceIn(0f, 1f)
+        } else {
+            1f
         }
     }
 
     override fun play() {
+        applyVolumes(currentPositionMs())
         videoPlayer.play()
         musicPlayer.play()
+        voicePlayer.play()
     }
 
     override fun pause() {
         videoPlayer.pause()
         musicPlayer.pause()
+        voicePlayer.pause()
     }
 
     override fun seekTo(positionMs: Long) {
@@ -109,6 +182,19 @@ class ExoPlayerPreviewEngine(
         if (segments.isNotEmpty()) {
             videoPlayer.seekTo(segments.lastIndex, segments.last().endMs - segments.last().startMs)
         }
+        seekAudioPlayer(musicPlayer, TrackType.MUSIC, positionMs)
+        seekAudioPlayer(voicePlayer, TrackType.VOICE, positionMs)
+        applyVolumes(positionMs)
+    }
+
+    private fun seekAudioPlayer(player: ExoPlayer, type: TrackType, positionMs: Long) {
+        val segments = segmentsOf(type)
+        for ((index, segment) in segments.withIndex()) {
+            if (positionMs in segment.startMs until segment.endMs) {
+                player.seekTo(index, positionMs - segment.startMs)
+                return
+            }
+        }
     }
 
     override fun update(plan: RenderPlan) {
@@ -122,6 +208,7 @@ class ExoPlayerPreviewEngine(
     override fun release() {
         videoPlayer.release()
         musicPlayer.release()
+        voicePlayer.release()
     }
 
     fun currentPositionMs(): Long {
@@ -191,6 +278,33 @@ class TransformerExportEngine(
     private var transformer: Transformer? = null
     private val progressHolder = ProgressHolder()
 
+    /** Step 9 export gain/fade/duck processor for one segment. */
+    private fun audioProcessorFor(
+        plan: RenderPlan,
+        segment: RenderSegment,
+        isMusic: Boolean,
+    ): GainFadeAudioProcessor {
+        val duckRanges = if (isMusic && segment.audio.duckUnderVoice) {
+            plan.layers
+                .filter { (it.type == TrackType.VOICE || it.type == TrackType.VIDEO) && !it.muted }
+                .flatMap { it.segments }
+                .mapNotNull { other ->
+                    val from = maxOf(other.startMs, segment.startMs) - segment.startMs
+                    val to = minOf(other.endMs, segment.endMs) - segment.startMs
+                    if (to > from) from to to else null
+                }
+        } else {
+            emptyList()
+        }
+        return GainFadeAudioProcessor(
+            volume = segment.audio.volume,
+            fadeInMs = segment.audio.fadeInMs,
+            fadeOutMs = segment.audio.fadeOutMs,
+            durationMs = segment.endMs - segment.startMs,
+            duckRangesMs = duckRanges,
+        )
+    }
+
     fun start(
         plan: RenderPlan,
         settings: ExportSettings,
@@ -219,7 +333,7 @@ class TransformerExportEngine(
                     .build()
             }
             EditedMediaItem.Builder(clippedItem(uri, segment))
-                .setEffects(Effects(emptyList(), videoEffects))
+                .setEffects(Effects(listOf(audioProcessorFor(plan, segment, isMusic = false)), videoEffects))
                 .setSpeed(
                     object : SpeedProvider {
                         override fun getSpeed(timeUs: Long): Float =
@@ -238,19 +352,34 @@ class TransformerExportEngine(
         }
         sequences += EditedMediaItemSequence.Builder(videoItems).build()
 
-        val audioSegments = plan.layers
-            .filter { (it.type == TrackType.MUSIC || it.type == TrackType.VOICE) && !it.muted }
-            .flatMap { it.segments }
-            .sortedBy { it.startMs }
-        if (audioSegments.isNotEmpty()) {
-            val audioItems = audioSegments.mapNotNull { segment ->
+        // Music and voice as separate sequences so each keeps its own
+        // volume/fade/ducking processor (step 9).
+        for (type in listOf(TrackType.MUSIC, TrackType.VOICE)) {
+            val segments = plan.layers
+                .filter { it.type == type && !it.muted }
+                .flatMap { it.segments }
+                .sortedBy { it.startMs }
+            if (segments.isEmpty()) continue
+            val items = segments.mapNotNull { segment ->
                 val uri = resolveUri(segment.sourceId) ?: return@mapNotNull null
                 EditedMediaItem.Builder(clippedItem(uri, segment))
+                    .setEffects(
+                        Effects(
+                            listOf(
+                                audioProcessorFor(
+                                    plan,
+                                    segment,
+                                    isMusic = type == TrackType.MUSIC,
+                                ),
+                            ),
+                            emptyList(),
+                        ),
+                    )
                     .setRemoveVideo(true)
                     .build()
             }
-            if (audioItems.isNotEmpty()) {
-                sequences += EditedMediaItemSequence.Builder(audioItems).build()
+            if (items.isNotEmpty()) {
+                sequences += EditedMediaItemSequence.Builder(items).build()
             }
         }
 
@@ -304,5 +433,87 @@ class TransformerExportEngine(
                     .build(),
             )
             .build()
+    }
+}
+
+/**
+ * Step 9 export audio processor: per-clip volume (0-150%), fade in/out
+ * envelope and music ducking windows, applied to decoded PCM.
+ * Handles 16-bit and float PCM; other encodings are declined
+ * (NOT_SET) so Media3 bypasses this processor for them.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+class GainFadeAudioProcessor(
+    private val volume: Double,
+    private val fadeInMs: Long,
+    private val fadeOutMs: Long,
+    private val durationMs: Long,
+    private val duckRangesMs: List<Pair<Long, Long>> = emptyList(),
+) : BaseAudioProcessor() {
+
+    private var sampleRate: Int = 0
+    private var channelCount: Int = 0
+    private var encoding: Int = C.ENCODING_PCM_16BIT
+    private var framesProcessed: Long = 0L
+
+    override fun onConfigure(
+        inputAudioFormat: AudioProcessor.AudioFormat,
+    ): AudioProcessor.AudioFormat {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
+            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
+        ) {
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
+        sampleRate = inputAudioFormat.sampleRate
+        channelCount = inputAudioFormat.channelCount
+        encoding = inputAudioFormat.encoding
+        framesProcessed = 0L
+        return inputAudioFormat
+    }
+
+    override fun onFlush() {
+        framesProcessed = 0L
+    }
+
+    private fun gainAt(timeMs: Long): Double {
+        var gain = volume
+        if (fadeInMs > 0L && timeMs < fadeInMs) {
+            gain *= timeMs.toDouble() / fadeInMs
+        }
+        val remainingMs = durationMs - timeMs
+        if (fadeOutMs > 0L && remainingMs < fadeOutMs) {
+            gain *= (remainingMs.toDouble() / fadeOutMs).coerceAtLeast(0.0)
+        }
+        if (duckRangesMs.any { timeMs in it.first until it.second }) {
+            gain *= DUCK_FACTOR
+        }
+        return gain
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val remaining = inputBuffer.remaining()
+        if (remaining == 0) return
+        val output = replaceOutputBuffer(remaining)
+        val bytesPerSample = if (encoding == C.ENCODING_PCM_FLOAT) 4 else 2
+        val frameSize = channelCount.coerceAtLeast(1) * bytesPerSample
+        while (inputBuffer.remaining() >= frameSize) {
+            val timeMs = if (sampleRate > 0) framesProcessed * 1000L / sampleRate else 0L
+            val gain = gainAt(timeMs)
+            repeat(channelCount.coerceAtLeast(1)) {
+                if (encoding == C.ENCODING_PCM_FLOAT) {
+                    val sample = inputBuffer.float
+                    output.putFloat((sample * gain).toFloat().coerceIn(-1f, 1f))
+                } else {
+                    val sample = inputBuffer.short
+                    val scaled = (sample * gain).toInt().coerceIn(-32768, 32767)
+                    output.putShort(scaled.toShort())
+                }
+            }
+            framesProcessed++
+        }
+        while (inputBuffer.hasRemaining()) {
+            output.put(inputBuffer.get())
+        }
+        output.flip()
     }
 }
