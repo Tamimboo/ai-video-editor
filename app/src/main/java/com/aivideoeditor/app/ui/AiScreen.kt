@@ -194,7 +194,7 @@ fun AiScreen() {
                         testOk = true
                         val freeCount = list.count { it.isFree }
                         testResult = "✓ Connection সফল — ${list.size}টি model" +
-                            if (freeCount > 0) " ($freeCountটি Free)" else ""
+                            (if (freeCount > 0) " ($freeCountটি Free)" else "")
                         status = "Model বেছে নাও, tap করলেই save হবে।"
                     },
                     onFailure = {
