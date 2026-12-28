@@ -1,0 +1,91 @@
+# ধাপ ৩ চুক্তি (Contracts)
+
+এই ফাইল ও `core-timeline` module-এর Kotlin type-গুলোই চুক্তি।
+বদল দরকার হলে আগে Tamim-কে জানাতে হবে, নিজে বদলানো যাবে না।
+
+## মূল নিয়ম
+- AI ভিডিও ফাইল বদলায় না, শুধু Timeline বদলায়।
+- AI ও user একই Command ব্যবহার করে (`Commands.kt`)।
+- প্রতিটি Command code দিয়ে যাচাই হবে: clip id, সময়ের range,
+  overlap, locked clip। ভুল Command কখনো apply হবে না।
+- User-এর বদলানো clip locked থাকে; অনুমতি ছাড়া AI বদলাবে না।
+- এক round AI কাজ একবারে undo করা যাবে, আলাদাভাবেও করা যাবে।
+- প্রতিটি বদলে Event তৈরি হবে (আগে/পরে, কারণ, confidence,
+  status), যাতে preview-তে AI-এর কাজ দেখা যায়।
+- Timeline Engine engine-neutral `RenderPlan` বানায়; Preview ও
+  Export একই plan ব্যবহার করে।
+- সব সময় millisecond-এ। Project JSON-এ `version` থাকবে।
+
+## Project JSON (format version 1)
+```json
+{
+  "id": "project-1",
+  "name": "আমার ভিডিও",
+  "version": 1,
+  "widthPx": 1920,
+  "heightPx": 1080,
+  "frameRate": 30.0,
+  "tracks": [
+    {
+      "id": "track-video",
+      "type": "VIDEO",
+      "clips": [
+        {
+          "id": "clip-1",
+          "sourceId": "media-1",
+          "sourceInMs": 0,
+          "sourceOutMs": 10000,
+          "startMs": 0,
+          "speed": 1.0,
+          "createdBy": "USER",
+          "locked": true
+        }
+      ]
+    },
+    { "id": "track-subtitle", "type": "SUBTITLE", "clips": [] }
+  ]
+}
+```
+Track type: `VIDEO`, `OVERLAY`, `VOICE`, `MUSIC`, `SUBTITLE`, `EFFECT`।
+JSON-এ raw file path নয়, `sourceId` থাকবে; আসল ফাইলের হিসাব
+Room-এ (ধাপ ৫)। অজানা field পড়ার সময় উপেক্ষা করতে হবে, যাতে
+নতুন version-এর ফাইল পুরোনো অ্যাপে ভেঙে না পড়ে।
+
+## Command নাম (AI tool নামের সঙ্গে মিলিয়ে)
+`cut_range`, `split_clip`, `move_clip`, `trim_clip`, `delete_clip`,
+`add_clip`, `set_speed`, `add_transition`, `add_music`,
+`add_captions`, `apply_look`, `set_locked`।
+Kotlin type: `CutRange`, `SplitClip`, ইত্যাদি (`Commands.kt`)।
+
+## Preview / Export
+- অ্যাপ শুধু `PreviewEngine` interface চেনে: load, play, pause,
+  seek, update, capabilities।
+- ধাপ ২-তে ফোনে প্রমাণিত: ExoPlayer playlist (পথ B) ও
+  Transformer partial pre-render (পথ C); Export-এ Media3
+  Transformer দিয়ে 720p ও 1080p সফল (Oppo A95, 2026-12-28)।
+- CompositionPlayer (পথ A) পরে feature flag-এর পেছনে।
+
+## Style Pack
+প্রতি video type-এর এক editable rule: YouTube, Shorts,
+Documentary, Cinematic, Advertisement (`StylePack.kt`)।
+কঠিন নিয়ম: documentary-তে কথার অর্থ বদলে কাটা যাবে না;
+advertisement-এ claim ও দাম শুধু user-এর কাছ থেকে।
+
+## Motion Graphics format (version 1)
+JSON scene: text, shape, image, Lottie layer; keyframe, easing,
+anchor, safe area (`MotionGraphics.kt`)। একই renderer preview ও
+export-এ আঁকবে। AI শুধু template/parameter বাছবে, নিজের
+shader/code চালাবে না। বাংলা লেখা Android text layout-এ,
+word/grapheme ধরে animation, যাতে যুক্তাক্ষর না ভাঙে।
+
+## AI provider
+Gemini, OpenRouterসহ preset provider + Custom API অপশন
+(provider নাম, base URL, API key, model, দরকারে extra header)।
+Key ফোনে encrypted; কোড/APK/log-এ নয়। Transcript, summary ও
+কিছু keyframe cloud-এ যাবে শুধু সম্মতির পর, কোন provider-এ
+যাচ্ছে তা দেখিয়ে (`AiProvider.kt`)।
+
+## অপরীক্ষিত / খোলা ঝুঁকি
+- বাংলা ASR এখনো যুক্ত হয়নি; ধাপ ১০-এর আগে model/library
+  যাচাই করে ফোনে পরীক্ষা করতে হবে।
+- 4 GB RAM / Android 8 ফোনে কোনো পরীক্ষা হয়নি।

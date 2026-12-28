@@ -29,7 +29,7 @@
 অপরীক্ষিত:
 - 4 GB RAM / Android 8 ফোনে চলা।
 
-## ধাপ ২ — চলছে, ফোন পরীক্ষা বাকি
+## ধাপ ২ — preview/export প্রমাণিত, ASR বাকি
 - Tamim ধাপ ২ শুরু করার অনুমতি দিয়েছেন (2026-12-28), শর্ত:
   কোড master prompt-এর সঙ্গে মিলতে হবে।
 - Preview spike: Media3 ExoPlayer-এ একাধিক clip, text overlay,
@@ -41,21 +41,31 @@
   (licence যাচাই হয়নি বলে)।
 
 পরীক্ষিত:
-- PR #2-এর CI সফল (cloud build)।
+- PR #2-এর CI সফল (cloud build), PR #2 main-এ merge হয়েছে।
+- Oppo A95-এ Preview-তে video upload করে দেখা গেছে।
+- Oppo A95-এ Export 720p ও 1080p দুটোই সফল (Tamim, 2026-12-28)।
 
 অপরীক্ষিত:
-- Oppo A95-এ preview মসৃণ কি না, music sync, pre-render।
-- 720p/1080p export সফল হয় কি না, সময় ও RAM কত লাগে।
-- বাংলা ASR-এর কোন পদ্ধতি চলবে।
+- Music sync, partial pre-render-এর বিস্তারিত ফল, export-এর সময়/RAM।
+- বাংলা ASR ফোনে চলা। যাচাই করা পথ: sherpa-onnx v2.0.4
+  (Apache 2.0, Android AAR) + SayedShaun/bangla-zipformer-onnx
+  int8 model প্রায় 73.6 MB (CC BY-SA 4.0, credit লাগবে, model
+  APK-তে নয়, আলাদা download, checksum যাচাই)। Model একবারে
+  প্রায় 20 সেকেন্ডের বেশি audio নেয় না, streaming নয়। Desktop-এ
+  test WER প্রায় 14.4%, কিন্তু Android-এ পরীক্ষা হয়নি; 4 GB
+  RAM ফোনে ঝুঁকি আছে। ধাপ ১০-এর আগে ফোনে পরীক্ষা করতে হবে।
 
-## ফোনে পরীক্ষার checklist (ধাপ ২)
-১. PR #2-এর সর্বশেষ CI artifact থেকে APK install করো
-   (আগের অ্যাপের ওপর update না হলে আগে uninstall করো)।
-২. Preview tab: নিজের ২–৩টি ছোট video clip বেছে play করো;
-   আটকায় কি না, text overlay ও music শোনা যায় কি না দেখো।
-৩. Preview-তে partial pre-render চালিয়ে সফল/ব্যর্থ লেখা দেখো।
-৪. Export tab: একই clip 720p, তারপর 1080p export করো;
-   সফল হলে gallery/file-এ video খুলে দেখো।
-৫. ASR tab: শুধু screen খোলে কি না দেখো; এটা এখনো পরীক্ষা হয়নি।
-৬. Log share দিয়ে ফলাফল Muse-কে পাঠাও, সঙ্গে কোনটা আটকালো বলো।
 
+## ধাপ ৩ — চলছে
+- Tamim ধাপ ৩-তে যাওয়ার অনুমতি দিয়েছেন (2026-12-28)।
+- `core-timeline`-এ data model, Command, Event, RenderPlan,
+  PreviewEngine/ExportEngine, Style Pack, Motion Graphics format
+  ও AI provider চুক্তি লেখা হয়েছে; বিস্তারিত `docs/CONTRACTS.md`।
+- নতুন কোনো library যোগ হয়নি, তাই licence তালিকা বদলায়নি।
+
+পরীক্ষিত:
+- Cloud CI-তে unit test ও APK build (PR-এর CI ফল দেখো)।
+
+অপরীক্ষিত:
+- ধাপ ৪-এর timeline engine এই চুক্তি দিয়ে চলা।
+- JSON save/load (ধাপ ৫-এ Room-এর সঙ্গে)।
