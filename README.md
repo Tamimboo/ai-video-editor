@@ -1,33 +1,49 @@
 # AI Video Editor
 
-AI-assisted video editor Android app built with Kotlin and Jetpack Compose.
+বাংলা-প্রথম Android AI-agent video editor: ফোনেই manual edit,
+আর Gemini/OpenRouter/Custom API দিয়ে নির্দেশ লিখলে AI timeline
+edit-এর plan বানায় — তুমি Accept করলেই প্রয়োগ হয়, এক Undo-তে
+ফেরত নেওয়া যায়। Native Kotlin + Jetpack Compose, minSdk 26
+(Android 8+), দুর্বল ফোনের জন্য Low-RAM mode।
+
+## যা আছে (ধাপ ১–১৬)
+
+- Project import, thumbnail, Room autosave; layered timeline
+  (video/overlay/voice/music/subtitle/effect), drag/trim/split/
+  speed/rotate/crop/filter/text/sticker, volume/fade/ducking,
+  music ও voice-over।
+- Preview (ExoPlayer) ও export (Media3 Transformer) একই
+  RenderPlan থেকে; 720p/1080p, style pack অনুযায়ী মাপ
+  (YouTube 16:9, Shorts 9:16, Documentary, Cinematic 2.39:1,
+  Advertisement 16:9/1:1/9:16), export মান বেছে নেওয়া যায়।
+- নীরব অংশ/shot বিশ্লেষণ, Footage Index, subtitle editor,
+  বাংলা model download (ASR inference এখনো যুক্ত হয়নি)।
+- AI agent: provider preset + Custom API, key ফোনে encrypted,
+  সম্মতি ছাড়া কিছু পাঠানো হয় না, ভুল/locked/কম-confidence
+  plan বাতিল, Critic, chat plan card, Pause/Stop, AI Activity,
+  আগে/পরে তুলনা, offline test mode।
+- Motion graphics: Title/Lower Third/Word Highlight, shape,
+  mask, bar chart, keyframe+easing (Bounceসহ), manual tracking,
+  beat marker, brand kit, transition, colour look, effect preset।
+  (AbsentMotion থেকে শুধু আইডিয়া; সব code নিজের।)
+- "আরও" tab: Low-RAM mode, preview মাপ, cache পরিষ্কার,
+  Log Share, privacy ও licence তালিকা।
 
 ## Modules
 
-- `:app` — Android application entry point (Jetpack Compose UI, edge-to-edge, predictive back)
-- `:core-timeline` — Pure Kotlin timeline model and editing logic (no Android dependencies)
-- `:models` — Shared data models (pure Kotlin)
-- `:media` — Media decoding, playback, and export (Android library)
-- `:analysis` — Video/audio analysis (Android library)
-- `:agent` — AI agent orchestration (Android library)
+- `:app` — Compose UI, preview/export engine, settings
+- `:core-timeline` — pure-Kotlin model, commands, engine, MG
+- `:agent` — AI prompt/plan parser/critic (pure Kotlin)
+- `:media`, `:analysis`, `:models` — সহায়ক module
 
-## Build & Test (GitHub Actions)
+## Build ও install
 
-এই প্রজেক্টটি **GitHub Actions**-এ cloud-এ build হয়।
+GitHub Actions-এ cloud build হয়: repo-র **Actions** tab →
+সফল **Android CI** run → Artifacts থেকে `app-debug-apk` নামাও,
+unzip করে APK ফোনে install করো। Local build (ঐচ্ছিক):
+`gradle test lintDebug assembleDebug` (JDK 17)।
 
-1. GitHub repository-এর **Actions** ট্যাবে যান।
-2. **Android CI** workflow-টি সিলেক্ট করুন।
-3. সফলভাবে রান শেষ হলে নিচের **Artifacts** সেকশন থেকে `app-debug-apk` ডাউনলোড করুন।
-
-### Local Build (ঐচ্ছিক)
-
-```bash
-gradle test lintDebug assembleDebug
-```
-
-## Install (Android মোবাইলে)
-
-1. GitHub Actions থেকে ডাউনলোড করা `app-debug-apk.zip` ফাইলটি unzip করুন।
-2. ভেতরের `app-debug.apk` ফাইলটিতে ট্যাপ করুন।
-3. প্রথমবার হলে **Install unknown apps** অনুমতি দিন এবং **Install** চাপুন।
-4. স্থায়ী debug keystore GitHub Secrets-এ যোগ করা থাকলে প্রতিবার নতুন build-ও আগের অ্যাপের ওপর সরাসরি update/install হবে।
+নথি: `docs/MASTER_PROMPT.md`, `docs/PROGRESS.md`,
+`docs/CONTRACTS.md`, `docs/LICENSES.md`, `docs/PRIVACY.md`,
+`docs/TESTING.md`, `docs/BETA.md`, `docs/AI_AGENT.md`,
+`docs/EVALUATION.md`।

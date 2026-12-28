@@ -30,6 +30,10 @@ import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.VideoEncoderSettings
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import com.aivideoeditor.app.ui.AppSettings
 import com.aivideoeditor.timeline.EngineCapabilities
 import com.aivideoeditor.timeline.ExportProgress
 import com.aivideoeditor.timeline.ExportSettings
@@ -67,7 +71,17 @@ class ExoPlayerPreviewEngine(
     private val resolveUri: (String) -> Uri?,
 ) : PreviewEngine {
 
-    val videoPlayer: ExoPlayer = ExoPlayer.Builder(context).build()
+    // Step 16: preview resolution cap (proxy-style) from settings,
+    // so low-RAM phones decode a smaller stream and stay smooth.
+    val videoPlayer: ExoPlayer = run {
+        val cap = AppSettings.previewCapPx(context)
+        val selector = DefaultTrackSelector(context).apply {
+            setParameters(
+                buildUponParameters().setMaxVideoSize(cap * 16 / 9, cap),
+            )
+        }
+        ExoPlayer.Builder(context).setTrackSelector(selector).build()
+    }
     private val musicPlayer: ExoPlayer = ExoPlayer.Builder(context).build()
     private val voicePlayer: ExoPlayer = ExoPlayer.Builder(context).build()
     private var plan: RenderPlan? = null
@@ -574,7 +588,19 @@ class TransformerExportEngine(
 
         if (outputFile.exists()) outputFile.delete()
         val composition = Composition.Builder(sequences).build()
-        transformer = Transformer.Builder(context)
+        val transformerBuilder = Transformer.Builder(context)
+        // Step 16: export quality choice becomes a requested
+        // video bitrate (verified Media3 API, 2026-12-28).
+        settings.videoBitrateBps?.let { bitrate ->
+            transformerBuilder.setEncoderFactory(
+                DefaultEncoderFactory.Builder(context)
+                    .setRequestedVideoEncoderSettings(
+                        VideoEncoderSettings.Builder().setBitrate(bitrate).build(),
+                    )
+                    .build(),
+            )
+        }
+        transformer = transformerBuilder
             .addListener(
                 object : Transformer.Listener {
                     override fun onCompleted(

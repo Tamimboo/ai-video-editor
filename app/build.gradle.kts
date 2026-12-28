@@ -12,8 +12,8 @@ android {
         applicationId = "com.aivideoeditor.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 16
+        versionName = "1.0.0"
     }
 
     signingConfigs {
@@ -37,7 +37,17 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Step 16: R8 on for the release build. The app uses
+            // hand-rolled JSON (no reflection), and keep rules in
+            // proguard-rules.pro cover Room/Media3 entry points.
+            // CI still builds the debug APK; release is for a
+            // future signed store build.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 

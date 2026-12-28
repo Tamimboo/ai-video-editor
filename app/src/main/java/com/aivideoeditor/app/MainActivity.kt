@@ -17,6 +17,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -29,6 +30,10 @@ import com.aivideoeditor.app.ui.ProjectExportScreen
 import com.aivideoeditor.app.ui.ProjectPreviewScreen
 import com.aivideoeditor.app.ui.ProjectScreen
 import com.aivideoeditor.app.ui.TimelineScreen
+import com.aivideoeditor.app.ui.AppSettings
+import com.aivideoeditor.app.ui.HELP_TEXT
+import com.aivideoeditor.app.ui.SettingsScreen
+import androidx.compose.material3.AlertDialog
 
 class MainActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
@@ -39,7 +44,8 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 val context = LocalContext.current
                 var selectedTab by remember { mutableIntStateOf(0) }
-                val tabs = listOf("Project", "Timeline", "Preview", "Export", "Subtitle", "AI")
+                val tabs = listOf("Project", "Timeline", "Preview", "Export", "Subtitle", "AI", "আরও")
+                var showHelp by remember { mutableStateOf(!AppSettings.helpSeen(context)) }
 
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
@@ -77,6 +83,23 @@ class MainActivity : ComponentActivity() {
                             3 -> ProjectExportScreen()
                             4 -> AnalysisScreen()
                             5 -> AiScreen()
+                            6 -> SettingsScreen()
+                        }
+                        if (showHelp) {
+                            AlertDialog(
+                                onDismissRequest = {
+                                    showHelp = false
+                                    AppSettings.markHelpSeen(context)
+                                },
+                                title = { Text("স্বাগতম! কীভাবে শুরু করবে") },
+                                text = { Text(HELP_TEXT) },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        showHelp = false
+                                        AppSettings.markHelpSeen(context)
+                                    }) { Text("বুঝেছি") }
+                                },
+                            )
                         }
                     }
                 }
