@@ -54,8 +54,8 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(
                 colorScheme = darkColorScheme(
                     primary = Color(0xFF3B82F6),
-                    background = Color(0xFF0B1220),
-                    surface = Color(0xFF111C30),
+                    background = Color(0xFF0F172A),
+                    surface = Color(0xFF192134),
                     onBackground = Color.White,
                     onSurface = Color.White,
                 ),
@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)
-                            .background(Color(0xFF0B1220)),
+                            .background(Color(0xFF0F172A)),
                     ) {
                         if (inEditor) {
                             EditorScreen(onBack = { inEditor = false })
@@ -91,7 +91,7 @@ class MainActivity : ComponentActivity() {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(Color(0xFF111C30))
+                                        .background(Color(0xFF192134))
                                         .padding(vertical = 8.dp),
                                     horizontalArrangement = Arrangement.SpaceEvenly,
                                 ) {
