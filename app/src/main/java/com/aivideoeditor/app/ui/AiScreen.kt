@@ -175,7 +175,8 @@ fun AiScreen() {
         store.save(config(), apiKeyInput.ifBlank { null })
         hasKey = store.hasKey()
         apiKeyInput = ""
-        val key = store.apiKey()?.takeIf { it.isNotBlank() } ?: run {
+        val key = store.apiKey()
+        if (key.isNullOrBlank()) {
             testOk = false
             testResult = "আগে API key দাও।"
             return
@@ -188,21 +189,30 @@ fun AiScreen() {
             val result = AiClient(cfg, key).listProviderModels()
             mainHandler.post {
                 busy = false
-                result.fold(
-                    onSuccess = { list ->
-                        providerModels = list
-                        testOk = true
-                        val freeCount = list.count { it.isFree }
-                        testResult = "✓ Connection সফল — ${list.size}টি model" +
-                            (if (freeCount > 0) " ($freeCountটি Free)" else "")
-                        status = "Model বেছে নাও, tap করলেই save হবে।"
-                    },
-                    onFailure = {
-                        testOk = false
-                        testResult = "✕ Connection ব্যর্থ: ${it.message}"
-                    },
-                )
+                val list = result.getOrNull()
+                if (list != null) {
+                    providerModels = list
+                    testOk = true
+                    val freeCount = list.count { it.isFree }
+                    testResult = "✓ Connection সফল — " + list.size +
+                        "টি model" +
+                        (if (freeCount > 0) " (" + freeCount + "টি Free)" else "")
+                    status = "Model বেছে নাও, tap করলেই save হবে।"
+                } else {
+                    testOk = false
+                    testResult = "✕ Connection ব্যর্থ: " +
+                        (result.exceptionOrNull()?.message ?: "অজানা সমস্যা")
+                }
             }
+        }
+    }
+
+    // OpenRouter: auto-show the model list when a key is saved.
+    LaunchedEffect(providerId) {
+        if (providerId == "openrouter" && store.hasKey() &&
+            providerModels.isEmpty() && !busy
+        ) {
+            fetchModels()
         }
     }
 
