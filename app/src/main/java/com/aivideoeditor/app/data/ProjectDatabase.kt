@@ -72,6 +72,9 @@ interface ProjectDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insertHistory(history: HistoryEntity)
+
+    @Query("SELECT * FROM history WHERE projectId = :projectId ORDER BY createdAtEpochMs ASC")
+    fun historyForProject(projectId: String): List<HistoryEntity>
 }
 
 @Database(

@@ -274,6 +274,13 @@ fun TimelineScreen() {
     LaunchedEffect(Unit) {
         repository.loadLatest { loaded, media ->
             project = loaded
+            // Step 12: show where the AI last changed something.
+            if (AiSharedState.lastChangedClipId != null &&
+                loaded?.clipById(AiSharedState.lastChangedClipId!!) != null
+            ) {
+                selectedClipId = AiSharedState.lastChangedClipId
+                playheadMs = AiSharedState.playheadMs
+            }
             mediaNames = media.associate { it.id to it.displayName }
             status = if (loaded != null) {
                 "Project: ${loaded.name}। Clip-এ tap করে বেছে নাও, টেনে সরাও।"
@@ -427,6 +434,7 @@ fun TimelineScreen() {
                                     val clipWidthDp =
                                         (clip.durationMs / 1000f * pxPerSecond).coerceAtLeast(28f)
                                     val isSelected = clip.id == selectedClipId
+                                    val isAiChanged = clip.id == AiSharedState.lastChangedClipId
                                     val dragPx =
                                         if (clip.id == dragClipId) dragOffsetPx else 0f
                                     Box(
@@ -442,11 +450,11 @@ fun TimelineScreen() {
                                             .height(36.dp)
                                             .background(clipColor(track.type))
                                             .border(
-                                                width = if (isSelected) 3.dp else 1.dp,
-                                                color = if (isSelected) {
-                                                    MaterialTheme.colorScheme.primary
-                                                } else {
-                                                    Color.DarkGray
+                                                width = if (isSelected || isAiChanged) 3.dp else 1.dp,
+                                                color = when {
+                                                    isAiChanged -> Color.Red
+                                                    isSelected -> MaterialTheme.colorScheme.primary
+                                                    else -> Color.DarkGray
                                                 },
                                             )
                                             .clickable { selectedClipId = clip.id }

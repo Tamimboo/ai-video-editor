@@ -270,3 +270,33 @@
 - আসল API key দিয়ে provider connection, plan-এর মান, critic
   call—Tamim-এর ফোনে key দিয়ে পরীক্ষা বাকি।
 - ৩০ instruction-এর ৮০% মানদণ্ড এখনো মাপা হয়নি।
+
+## ধাপ ১২ — Chat, AI Activity, Accept/Pause/Stop
+- AI tab-এ Chat: তুমি/AI/System বার্তা, project অনুযায়ী ফাইলে
+  সংরক্ষিত (app আবার খুললেও থাকে)। নির্দেশ পাঠালে plan card
+  chat-এর নিচে আসে: প্রতিটা কাজ, কারণ, confidence, Critic
+  সতর্কতা; tick তুলে একটা কাজ বাদ (cancel) দেওয়া যায়, বাকি
+  round আবার যাচাই হয়ে তবেই প্রয়োগ হয়—ভুল round-এ কিছুই
+  বদলায় না।
+- তিনভাবে প্রয়োগ: একটা একটা করে (step-by-step, প্রতি কাজে
+  playhead/highlight সরে, Pause/Resume/Stop আছে; Stop করলে
+  প্রয়োগ হওয়াগুলো থাকে, বাকি বাতিল), একসঙ্গে (Automatic),
+  সরাসরি ফল (Direct result)।
+- AI Activity feed: প্রতিটা বদলের type/status/confidence,
+  আগে→পরে, কারণ; ফাইলে সংরক্ষিত ও Room history table-এও
+  event JSON রাখা হয়।
+- History: প্রতিটা AI round-এর আগে/পরের snapshot সংরক্ষিত;
+  Undo round / Redo / তুলনা। Preview tab-এ "আগে"/"পরে"
+  বোতামে দুটো অবস্থাই চালিয়ে দেখা যায়, সঙ্গে দৈর্ঘ্য/clip
+  সংখ্যার তুলনা লেখা। Timeline-এ শেষ AI বদলের clip লাল
+  border-এ highlight হয়, playhead সেখানে যায়।
+- Provider settings ও offline test mode আগের মতোই। নতুন
+  library নেই। AbsentMotion থেকে আইডিয়া শুধু, নিজের কোড।
+
+পরীক্ষিত:
+- Cloud CI-তে test ও APK build (PR-এর CI ফল দেখো)।
+  ActivitySummary-এর unit test যোগ হয়েছে।
+
+অপরীক্ষিত:
+- ফোনে chat/plan card, Pause/Stop, তুলনা preview, history
+  ফিরে আসা—Tamim-এর ফোনে পরীক্ষা বাকি।
