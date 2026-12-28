@@ -67,18 +67,17 @@ data class SilenceRange(val startMs: Long, val endMs: Long)
 object ProviderPresets {
     data class Preset(val id: String, val name: String, val baseUrl: String, val modelHint: String)
 
-    // Base URLs re-verified by web search on 2026-12-28. All speak
-    // OpenAI-compatible POST {base}/chat/completions with a Bearer
-    // key. Model names change often, so the user can always edit.
+    // Tamim's decision (2026-12-28): only OpenRouter preset +
+    // Custom API in the UI. The engine stays generic
+    // OpenAI-compatible, so any provider works through Custom.
+    // OpenRouter base URL verified 2026-12-28; the model list is
+    // fetched live from GET {base}/models, no hard-coded model.
     val all: List<Preset> = listOf(
-        Preset("gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
-        Preset("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
-        Preset("openai", "OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
-        Preset("groq", "Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
-        Preset("together", "Together", "https://api.together.xyz/v1", "meta-llama/Llama-3.3-70B-Instruct-Turbo"),
-        Preset("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
+        Preset("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", ""),
         Preset("custom", "Custom API", "", ""),
     )
+
+    const val OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 }
 
 object AgentPrompt {

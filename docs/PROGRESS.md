@@ -555,3 +555,15 @@
 অপরীক্ষিত:
 - Oppo A95-এ নতুন effect-গুলোর চেহারা, tile grid, panel
   লুকানো, export-এ effect মেলা — Tamim-এর ফোন পরীক্ষা বাকি।
+
+### Provider redesign (একই round, Tamim-এর নতুন নির্দেশ)
+- API UI খুব খারাপ ছিল; এখন শুধু OpenRouter + Custom API।
+  OpenRouter-এ শুধু key বসালেই live model তালিকা আসে
+  (search, "শুধু Free" filter, Free badge, দাম), tap-এ save।
+  Custom API ধাপে ধাপে wizard (নাম → Model ID → base URL →
+  key/headers), Save+Test ফলাফল card। Offline toggle বড় card।
+- পুরনো preset (Gemini ইত্যাদি) save থাকলে Custom হিসেবে
+  থেকে যায়, key/URL/model হারায় না। Key Keystore-encrypted,
+  masked, log হয় না। Model-list parsing/free detection-এর
+  unit test আছে (`ProviderModelsTest`)।
+- অপরীক্ষিত: আসল OpenRouter key দিয়ে ফোনে তালিকা/test।
