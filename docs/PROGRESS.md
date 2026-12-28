@@ -56,7 +56,7 @@
   RAM ফোনে ঝুঁকি আছে। ধাপ ১০-এর আগে ফোনে পরীক্ষা করতে হবে।
 
 
-## ধাপ ৩ — চলছে
+## ধাপ ৩ — সম্পন্ন
 - Tamim ধাপ ৩-তে যাওয়ার অনুমতি দিয়েছেন (2026-12-28)।
 - `core-timeline`-এ data model, Command, Event, RenderPlan,
   PreviewEngine/ExportEngine, Style Pack, Motion Graphics format
@@ -64,8 +64,21 @@
 - নতুন কোনো library যোগ হয়নি, তাই licence তালিকা বদলায়নি।
 
 পরীক্ষিত:
-- Cloud CI-তে unit test ও APK build (PR-এর CI ফল দেখো)।
+- Cloud CI-তে unit test ও APK build সফল; PR #4 merge হয়েছে
+  (Tamim-এর অনুমতিতে, 2026-12-28)।
+
+## ধাপ ৪ — চলছে
+- Tamim ধাপ ৪ শুরু করার অনুমতি দিয়েছেন (2026-12-28)।
+- Timeline engine: add, cut (ripple), split, move, trim, delete,
+  speed, transition, music, captions, look, lock; validation
+  (overlap, locked clip/track, ভুল সময়, কম confidence-এ AI
+  আটকানো); এক round AI কাজ atomic ও একবারে undo, redo।
+- RenderPlan builder যোগ হয়েছে।
+- নতুন library নেই।
+
+পরীক্ষিত:
+- Cloud CI-তে সব unit test পাস (PR-এর CI ফল দেখো)।
 
 অপরীক্ষিত:
-- ধাপ ৪-এর timeline engine এই চুক্তি দিয়ে চলা।
+- আসল video দিয়ে engine + preview একসঙ্গে (ধাপ ৬)।
 - JSON save/load (ধাপ ৫-এ Room-এর সঙ্গে)।
