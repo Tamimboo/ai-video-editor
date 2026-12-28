@@ -19,6 +19,16 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,14 +49,20 @@ import com.aivideoeditor.timeline.Project
  * thumbnails. Everything autosaves to Room; close and reopen the
  * app and the project should still be here.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProjectScreen() {
+fun ProjectScreen(onOpenEditor: () -> Unit = {}) {
     val context = LocalContext.current
     val repository = remember { ProjectRepository(context) }
     var project by remember { mutableStateOf<Project?>(null) }
     var media by remember { mutableStateOf<List<MediaEntity>>(emptyList()) }
     var status by remember { mutableStateOf("Project লোড হচ্ছে…") }
     var busy by remember { mutableStateOf(false) }
+    var showNewSheet by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf("আমার project") }
+    var newRatio by remember { mutableStateOf("16:9") }
+    var newResolution by remember { mutableStateOf("1080p") }
+    var newFps by remember { mutableStateOf("30") }
 
     fun reload(message: String) {
         repository.loadLatest { loaded, loadedMedia ->
@@ -89,17 +105,19 @@ fun ProjectScreen() {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Project (ধাপ ৫: import ও autosave)", style = MaterialTheme.typography.titleMedium)
+        Text("Projects", style = MaterialTheme.typography.headlineSmall)
+        Text("তোমার video project", style = MaterialTheme.typography.bodySmall)
         Text(status, style = MaterialTheme.typography.bodyMedium)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 enabled = !busy,
-                onClick = {
-                    busy = true
-                    repository.createProject("আমার project") { reload("নতুন project তৈরি।") }
-                },
-            ) { Text("নতুন project") }
+                onClick = { showNewSheet = true },
+            ) { Text("+ New Project") }
+            Button(
+                enabled = !busy && project != null,
+                onClick = onOpenEditor,
+            ) { Text("Editor খোলো") }
 
             Button(
                 enabled = !busy && project != null,
@@ -117,6 +135,21 @@ fun ProjectScreen() {
             ) { Text("Project মুছে ফেলো") }
         }
 
+        if (project != null) {
+            Card(modifier = Modifier.fillMaxWidth(), onClick = onOpenEditor) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(project!!.name, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "${project!!.widthPx}×${project!!.heightPx} • " +
+                            "${project!!.frameRate.toInt()}fps • " +
+                            "${project!!.durationMs / 1000} সেকেন্ড • " +
+                            "${project!!.tracks.sumOf { it.clips.size }} clip",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text("Tap করে Editor খোলো", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
         for (item in media) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -155,4 +188,82 @@ fun ProjectScreen() {
             style = MaterialTheme.typography.bodySmall,
         )
     }
+
+        if (showNewSheet) {
+            AlertDialog(
+                onDismissRequest = { showNewSheet = false },
+                title = { Text("New Project") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = newName,
+                            onValueChange = { newName = it },
+                            label = { Text("Project-এর নাম") },
+                            singleLine = true,
+                        )
+                        Text("Ratio", style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (ratio in listOf("16:9", "9:16", "1:1", "4:5")) {
+                                FilterChip(
+                                    selected = newRatio == ratio,
+                                    onClick = { newRatio = ratio },
+                                    label = { Text(ratio) },
+                                )
+                            }
+                        }
+                        Text("Resolution", style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (res in listOf("720p", "1080p", "4K")) {
+                                FilterChip(
+                                    selected = newResolution == res,
+                                    onClick = { newResolution = res },
+                                    label = { Text(res) },
+                                )
+                            }
+                        }
+                        Text("Frame rate", style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (fps in listOf("24", "30", "60")) {
+                                FilterChip(
+                                    selected = newFps == fps,
+                                    onClick = { newFps = fps },
+                                    label = { Text(fps + "fps") },
+                                )
+                            }
+                        }
+                        Text(
+                            "Background: কালো (transparent পরে)",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        val base = when (newResolution) {
+                            "720p" -> 720
+                            "4K" -> 2160
+                            else -> 1080
+                        }
+                        val (w, h) = when (newRatio) {
+                            "9:16" -> (base * 9 / 16) to base
+                            "1:1" -> base to base
+                            "4:5" -> (base * 4 / 5) to base
+                            else -> (base * 16 / 9) to base
+                        }
+                        showNewSheet = false
+                        busy = true
+                        repository.createProject(
+                            newName.ifBlank { "আমার project" },
+                            w, h, newFps.toDouble(),
+                        ) {
+                            reload("নতুন project তৈরি।")
+                            onOpenEditor()
+                        }
+                    }) { Text("CREATE PROJECT") }
+                },
+                dismissButton = {
+                    OutlinedButton(onClick = { showNewSheet = false }) { Text("বাতিল") }
+                },
+            )
+        }
 }

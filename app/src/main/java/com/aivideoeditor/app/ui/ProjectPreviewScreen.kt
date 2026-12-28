@@ -54,7 +54,7 @@ import androidx.compose.ui.graphics.Brush
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-fun ProjectPreviewScreen() {
+fun ProjectPreviewScreen(compact: Boolean = false) {
     val context = LocalContext.current
     val repository = remember { ProjectRepository(context) }
     var status by remember { mutableStateOf("Project লোড হচ্ছে…") }
@@ -81,11 +81,19 @@ fun ProjectPreviewScreen() {
             } else {
                 currentProject = project
                 uriBySourceId = media.associate { it.id to Uri.parse(it.uriString) }
-                val plan = RenderPlanBuilder.build(project)
-                durationMs = plan.durationMs
-                // Resolver reads the state map, so load after setting it.
-                engine.load(plan)
-                status = "Project: ${project.name}, মোট ${(plan.durationMs / 1000)} সেকেন্ড। Play চাপো।"
+                runCatching {
+                    val plan = RenderPlanBuilder.build(project)
+                    durationMs = plan.durationMs
+                    engine.load(plan)
+                    status = if (plan.durationMs <= 0L) {
+                        "Project খালি। Media থেকে video যোগ করো।"
+                    } else {
+                        "Project: ${project.name}, মোট ${(plan.durationMs / 1000)} সেকেন্ড। Play চাপো।"
+                    }
+                }.onFailure { error ->
+                    status = "Preview লোড হয়নি: ${error.message ?: "অজানা সমস্যা"}। " +
+                        "Log Share দিয়ে report পাঠাও।"
+                }
             }
         }
     }
@@ -110,11 +118,13 @@ fun ProjectPreviewScreen() {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp),
+            .padding(if (compact) 8.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Preview (project timeline)", style = MaterialTheme.typography.titleMedium)
-        Text(status, style = MaterialTheme.typography.bodyMedium)
+        if (!compact) {
+            Text("Preview (project timeline)", style = MaterialTheme.typography.titleMedium)
+        }
+        Text(status, style = MaterialTheme.typography.bodySmall)
 
         if (compareBeforeJson != null && currentProject != null) {
             Text(
@@ -165,8 +175,8 @@ fun ProjectPreviewScreen() {
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(
-                    (currentProject?.widthPx ?: 1920).toFloat() /
-                        (currentProject?.heightPx ?: 1080).toFloat(),
+                    ((currentProject?.widthPx ?: 1920).coerceAtLeast(16)).toFloat() /
+                        ((currentProject?.heightPx ?: 1080).coerceAtLeast(16)).toFloat(),
                 )
                 .background(Color.Black),
         ) {
@@ -290,8 +300,7 @@ fun ProjectPreviewScreen() {
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
-                engine.play()
-                playing = true
+                runCatching { engine.play() }.onSuccess { playing = true }
             }) { Text("Play") }
             OutlinedButton(onClick = {
                 engine.pause()
