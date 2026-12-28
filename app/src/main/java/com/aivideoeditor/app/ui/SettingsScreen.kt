@@ -143,7 +143,7 @@ fun SettingsScreen() {
     }
 }
 
-const val HELP_TEXT = """
+val HELP_TEXT = """
 • Project: video import করো, project নিজে নিজে save হয়।
 • Timeline: clip কাটা, সরানো, গতি, লেখা, Graphics, রঙ, transition, music, voice-over — সব manual edit এখানে।
 • Preview: edit করা video চালিয়ে দেখো; AI-এর আগে/পরের তুলনাও এখানে।
@@ -153,7 +153,7 @@ const val HELP_TEXT = """
 • আরও: এই পাতা — সেটিংস, cache, log, privacy, licence।
 """.trimIndent()
 
-const val PRIVACY_TEXT = """
+val PRIVACY_TEXT = """
 • Edit-এর কাজ ফোনেই হয়। তোমার video ফাইল কোথাও পাঠানো হয় না।
 • AI ব্যবহার করলে, তোমার সম্মতির পর শুধু project-এর সারাংশ (clip-এর সময়, subtitle লেখা) তুমি যে provider বেছে নিয়েছ সেখানে যায়।
 • API key ফোনে encrypted হয়ে থাকে; code, APK বা log-এ থাকে না।
@@ -163,7 +163,7 @@ const val PRIVACY_TEXT = """
 English: Editing happens on your phone. Video files are never uploaded. With your consent, only a project summary (clip timings, subtitle text) goes to the AI provider you chose. API keys are stored encrypted on the phone and never appear in code, the APK, or logs. The Bangla model downloads only if you ask. No analytics, no ads.
 """.trimIndent()
 
-const val LICENCE_TEXT = """
+val LICENCE_TEXT = """
 • AndroidX Media3 / Room / Compose / Core, Kotlin, KSP — Apache 2.0
 • JUnit 4 (শুধু test-এ) — EPL 1.0
 • বাংলা model: SayedShaun/bangla-zipformer-onnx — CC BY-SA 4.0 (কৃতিত্ব: SayedShaun; বদলানো model ছড়ালে একই licence রাখতে হবে)। Model APK-তে থাকে না, তুমি download করো।
